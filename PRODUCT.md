@@ -27,18 +27,18 @@ A 50/50 dual-flagship systems showcase where each project leads with authentic h
 
 ## Operating Context
 
-Visitors arrive from GitHub (`github.com/krding68`), LinkedIn, resumes, or direct links on desktop and mobile browsers. They typically spend 30–90 seconds scanning credentials, inspecting the real production interfaces, and testing interactivity before clicking through to live deployments (`stressalpha.vercel.app`, `krding68.github.io/pokebastion/`).
+Visitors arrive from GitHub (`github.com/kding60`), LinkedIn, resumes, or direct links on desktop and mobile browsers. They typically spend 30–90 seconds scanning credentials, inspecting the real production interfaces, and testing interactivity before clicking through to live deployments (`stressalpha.vercel.app`, `kding60.github.io/pokebastion/`).
 
 ## Capabilities and Constraints
 
 - **Confirmed Identity & Credentials**:
-  - Name: Kevin Ding (`@krding68`)
+  - Name: Kevin Ding (`@kding60`)
   - Role: Full-Stack Software Engineer @ Amazon Prime Video
   - Education: M.S. in Computer Science (Machine Learning), Georgia Tech (OMSCS); B.S. in Computer Science, UC Santa Cruz
   - Core Stack: TypeScript, React, Next.js, Tailwind CSS, HTML5 Canvas, SVG, Phaser 3, Angular, Java, Python, Node.js, Scala, C++, C#, .NET, SQL, AWS, PostgreSQL, DynamoDB, Supabase, Apache Spark, Drizzle ORM, Docker, Linux, PyTorch, scikit-learn, TensorFlow, Vitest, Playwright.
 - **Featured Projects (2 Flagships)**:
-  - **StressAlpha**: Live at `https://stressalpha.vercel.app`, repo at `https://github.com/krding68/stress-alpha`.
-  - **PokéBastion TD**: Live at `https://krding68.github.io/pokebastion/`, repo at `https://github.com/krding68/pokebastion`.
+  - **StressAlpha**: Live at `https://stressalpha.vercel.app`, repo at `https://github.com/kding60/stress-alpha`.
+  - **PokéBastion TD**: Live at `https://kding60.github.io/pokebastion/`, repo at `https://github.com/kding60/pokebastion`.
 - **Off-Hours Life Log**:
   - Indoor bouldering, calisthenics, cooking, reading, and watching C-dramas / K-dramas.
 
@@ -50,7 +50,7 @@ Visitors arrive from GitHub (`github.com/krding68`), LinkedIn, resumes, or direc
 ## Evidence on Hand
 
 - Verified production screenshots sourced from `/Users/krding/Projects/stress-alpha/docs/images/` and `/Users/krding/Projects/pokebastion/docs/screenshots/`.
-- Live production deployments at `https://stressalpha.vercel.app` and `https://krding68.github.io/pokebastion/`.
+- Live production deployments at `https://stressalpha.vercel.app` and `https://kding60.github.io/pokebastion/`.
 
 ## Product Principles
 

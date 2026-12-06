@@ -417,7 +417,7 @@ export default function PortfolioPage() {
               /
             </span>
             <a
-              href="https://github.com/krding68"
+              href="https://github.com/kding60"
               target="_blank"
               rel="noreferrer"
               className="hidden sm:inline-flex items-center gap-1 hover:text-accent transition-colors"
@@ -484,7 +484,7 @@ export default function PortfolioPage() {
                     Launch App <ExternalArrowIcon />
                   </a>
                   <a
-                    href="https://github.com/krding68/stress-alpha"
+                    href="https://github.com/kding60/stress-alpha"
                     target="_blank"
                     rel="noreferrer"
                     className="px-3.5 py-2 rounded-[5px] border border-rule text-ink hover:border-inkMuted inline-flex items-center gap-1.5 transition-colors"
@@ -533,7 +533,7 @@ export default function PortfolioPage() {
 
                 <div className="mt-6 flex flex-wrap items-center gap-3 font-mono text-xs">
                   <a
-                    href="https://krding68.github.io/pokebastion/"
+                    href="https://kding60.github.io/pokebastion/"
                     target="_blank"
                     rel="noreferrer"
                     className="px-3.5 py-2 rounded-[5px] bg-accent text-ground font-semibold inline-flex items-center gap-1.5 hover:bg-ink transition-colors"
@@ -541,7 +541,7 @@ export default function PortfolioPage() {
                     Play Live <ExternalArrowIcon />
                   </a>
                   <a
-                    href="https://github.com/krding68/pokebastion"
+                    href="https://github.com/kding60/pokebastion"
                     target="_blank"
                     rel="noreferrer"
                     className="px-3.5 py-2 rounded-[5px] border border-rule text-ink hover:border-inkMuted inline-flex items-center gap-1.5 transition-colors"
@@ -689,7 +689,7 @@ export default function PortfolioPage() {
                       Webex AI Speech Assistant
                     </h4>
                     <a
-                      href="https://github.com/krding68/webex_ai_assistant"
+                      href="https://github.com/kding60/webex_ai_assistant"
                       target="_blank"
                       rel="noreferrer"
                       className="font-mono text-xs text-inkMuted hover:text-accent inline-flex items-center gap-1 shrink-0 transition-colors"
@@ -712,7 +712,7 @@ export default function PortfolioPage() {
                       Metadachi
                     </h4>
                     <a
-                      href="https://github.com/krding68/metadachi-old"
+                      href="https://github.com/kding60/metadachi-old"
                       target="_blank"
                       rel="noreferrer"
                       className="font-mono text-xs text-inkMuted hover:text-accent inline-flex items-center gap-1 shrink-0 transition-colors"
@@ -728,7 +728,7 @@ export default function PortfolioPage() {
 
                 <div className="pt-4 border-t border-rule">
                   <a
-                    href="https://github.com/krding68?tab=repositories"
+                    href="https://github.com/kding60?tab=repositories"
                     target="_blank"
                     rel="noreferrer"
                     className="font-mono text-xs text-inkMuted hover:text-accent inline-flex items-center gap-1.5 transition-colors"
@@ -896,7 +896,7 @@ export default function PortfolioPage() {
             <span className="text-ink font-medium">Kevin Ding</span>
             <span>·</span>
             <a
-              href="https://github.com/krding68"
+              href="https://github.com/kding60"
               target="_blank"
               rel="noreferrer"
               className="hover:text-accent transition-colors"
