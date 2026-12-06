@@ -1,6 +1,6 @@
 ---
 name: Kevin Ding — Midnight Cinema & X-Ray Showcase
-description: Midnight-blue screening room and X-Ray architectural showcase for Kevin Ding (@phanturne).
+description: Midnight-blue screening room and X-Ray architectural showcase for Kevin Ding (@krding68).
 colors:
   prime-cyan: "#f59e0b"
   electric-blue: "#f472b6"
@@ -178,7 +178,7 @@ Feature cards use a smooth 14px border radius (`rounded-[14px]`) with luminous `
 - **Style:** Custom `.xray-slider` range tracks (`8px` height, `#1e293b` track fill, `4px` radius) with `16px × 16px` Prime Cyan thumbs (`#00a8e1` with `2px solid #f0f6ff` border).
 
 ### Navigation
-- **Style:** Top-right header navigation pills (`Projects`, `Experience & Stack`, `Off-Hours`, `github.com/phanturne ↗`) in 13px `JetBrains Mono` inside `#10192b` pills with `#1e293b` borders.
+- **Style:** Top-right header navigation pills (`Projects`, `Experience & Stack`, `Off-Hours`, `github.com/krding68 ↗`) in 13px `JetBrains Mono` inside `#10192b` pills with `#1e293b` borders.
 
 ## Do's and Don'ts
 
