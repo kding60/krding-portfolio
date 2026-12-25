@@ -862,19 +862,9 @@ export default function PortfolioPage() {
               </h3>
               <div className="space-y-6">
                 <div>
-                  <div className="flex items-baseline justify-between gap-2">
-                    <h4 className="text-base font-semibold text-ink">
-                      Webex AI Speech Assistant
-                    </h4>
-                    <a
-                      href="https://github.com/kding60/webex_ai_assistant"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="font-mono text-xs text-inkMuted hover:text-accent inline-flex items-center gap-1 shrink-0 transition-colors"
-                    >
-                      GitHub <ExternalArrowIcon />
-                    </a>
-                  </div>
+                  <h4 className="text-base font-semibold text-ink">
+                    Webex AI Speech Assistant
+                  </h4>
                   <p className="font-mono text-xs text-accent mt-0.5">
                     1st Place · 2024 Cisco HackAIthon @Catalyst
                   </p>
@@ -885,19 +875,9 @@ export default function PortfolioPage() {
                 </div>
 
                 <div className="pt-5 border-t border-rule">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <h4 className="text-base font-semibold text-ink">
-                      Metadachi
-                    </h4>
-                    <a
-                      href="https://github.com/kding60/metadachi-old"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="font-mono text-xs text-inkMuted hover:text-accent inline-flex items-center gap-1 shrink-0 transition-colors"
-                    >
-                      GitHub <ExternalArrowIcon />
-                    </a>
-                  </div>
+                  <h4 className="text-base font-semibold text-ink">
+                    Metadachi
+                  </h4>
                   <p className="text-sm text-inkMuted mt-2 leading-relaxed">
                     Canvas knowledge workspace combining Speech-to-Text with LLM
                     intent inference and semantic card grouping.
