@@ -90,7 +90,7 @@ export const PROJECTS: Project[] = [
         alt: "MacPulse overview of storage, memory, battery, CPU, Wi‑Fi and devices",
         caption: "Storage, memory, battery, CPU, Wi‑Fi and Bluetooth devices at a glance.",
         width: 800,
-        height: 840,
+        height: 1040,
       },
       {
         id: "battery",
@@ -99,7 +99,7 @@ export const PROJECTS: Project[] = [
         alt: "MacPulse battery detail with the charge limiter",
         caption: "Battery health and cycles, with a charge limit you set on a slider.",
         width: 800,
-        height: 784,
+        height: 1040,
       },
       {
         id: "cpu",
@@ -108,7 +108,7 @@ export const PROJECTS: Project[] = [
         alt: "MacPulse CPU detail with the busiest apps",
         caption: "Live load, die temperature, and the busiest apps with a button to quit them.",
         width: 800,
-        height: 792,
+        height: 966,
       },
     ],
   },

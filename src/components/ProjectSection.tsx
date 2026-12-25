@@ -64,7 +64,7 @@ function PopoverStage({ project, onExpand }: ProjectSectionProps) {
             type="button"
             onClick={() => onExpand(idx)}
             aria-label={`Enlarge: ${shot.label}`}
-            className="block w-full cursor-zoom-in rounded-[22px] md:aspect-[800/840]"
+            className="block w-full cursor-zoom-in rounded-[22px] md:aspect-[800/1040]"
           >
             <img
               src={shot.src}
