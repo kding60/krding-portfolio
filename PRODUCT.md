@@ -36,7 +36,9 @@ Visitors arrive from GitHub (`github.com/kding60`), LinkedIn, resumes, or direct
   - Role: Full-Stack Software Engineer @ Amazon Prime Video
   - Education: M.S. in Computer Science (Machine Learning), Georgia Tech (OMSCS); B.S. in Computer Science, UC Santa Cruz
   - Core Stack: TypeScript, React, Next.js, Tailwind CSS, HTML5 Canvas, SVG, Phaser 3, Angular, Java, Python, Node.js, Scala, C++, C#, .NET, SQL, AWS, PostgreSQL, DynamoDB, Supabase, Apache Spark, Drizzle ORM, Docker, Linux, PyTorch, scikit-learn, TensorFlow, Vitest, Playwright.
-- **Featured Projects (2 Flagships)**:
+- **Featured Projects (4, in page order)**:
+  - **Kibako**: Second brain in an Obsidian vault, repo at `https://github.com/kding60/kibako` (no live deployment).
+  - **MacPulse**: Native macOS menu bar utility, download at `https://github.com/kding60/MacPulse/releases/latest`, repo at `https://github.com/kding60/MacPulse`.
   - **StressAlpha**: Live at `https://stressalpha.vercel.app`, repo at `https://github.com/kding60/stress-alpha`.
   - **PokéBastion TD**: Live at `https://kding60.github.io/pokebastion/`, repo at `https://github.com/kding60/pokebastion`.
 - **Off-Hours Life Log**:
@@ -55,5 +57,5 @@ Visitors arrive from GitHub (`github.com/kding60`), LinkedIn, resumes, or direct
 ## Product Principles
 
 1. **Authentic Visual Proof First**: Lead with real production screenshots of the shipped apps so visitors immediately see their true craft, backed by optional under-the-hood interactive algorithm sandboxes.
-2. **Focused Two-Flagship Depth**: Give *StressAlpha* and *PokéBastion TD* a generous 50/50 side-by-side layout in the first viewport rather than diluting attention across abandoned side projects.
+2. **Focused Project Depth**: Give each of the four featured projects (*Kibako*, *MacPulse*, *StressAlpha*, *PokéBastion TD*) its own full-width row with a screenshot stage, rather than diluting attention across abandoned side projects.
 3. **Human & Dimensional**: Pair rigorous systems/ML engineering with genuine personal texture (bouldering, calisthenics, cooking, dramas).

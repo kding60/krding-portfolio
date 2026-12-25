@@ -18,7 +18,67 @@ interface SceneItem {
   src: string;
   alt: string;
   caption: string;
+  /** Show the whole image instead of cropping it to the 16:10 bay. */
+  contain?: boolean;
 }
+
+const KIBAKO_SCENES: SceneItem[] = [
+  {
+    id: "recipes",
+    label: "Recipe Cards",
+    src: "/images/kibako/recipes.webp",
+    alt: "Kibako Recipe Cards in an Obsidian Vault",
+    caption:
+      "Plain Markdown notes drawn as cards, with sorting, grouping, and filters. The sidebar lists each collection in the vault.",
+  },
+  {
+    id: "cooking",
+    label: "Cooking Mode",
+    src: "/images/kibako/cooking.webp",
+    alt: "Kibako Recipe Page in Cooking Mode",
+    caption:
+      "Ingredients scale with the number of servings, and cooking mode keeps the screen on while you tick off steps.",
+  },
+  {
+    id: "suggestions",
+    label: "AI Suggestions",
+    src: "/images/kibako/suggestions.webp",
+    alt: "Kibako Suggestions Awaiting Approval",
+    caption:
+      "Changes proposed by ChatGPT and Claude, each with the current text, the suggested text, and a choice to approve or reject.",
+    contain: true,
+  },
+];
+
+const MACPULSE_SCENES: SceneItem[] = [
+  {
+    id: "overview",
+    label: "System Overview",
+    src: "/images/macpulse/overview.webp",
+    alt: "MacPulse System Overview",
+    caption:
+      "Storage, memory, battery, CPU, Wi-Fi, and Bluetooth devices in one menu bar popover. Most tiles open a detail view.",
+    contain: true,
+  },
+  {
+    id: "battery",
+    label: "Charge Limiter",
+    src: "/images/macpulse/battery.webp",
+    alt: "MacPulse Battery Detail & Charge Limiter",
+    caption:
+      "Battery health, cycle count, and temperature beside a charge limit slider with one-click Discharge and Top Up.",
+    contain: true,
+  },
+  {
+    id: "cpu",
+    label: "CPU Detail",
+    src: "/images/macpulse/cpu.webp",
+    alt: "MacPulse CPU Detail & Top Consumers",
+    caption:
+      "Live user and system load, Apple Silicon die temperature, and the busiest apps with one-click Quit.",
+    contain: true,
+  },
+];
 
 const STRESSALPHA_SCENES: SceneItem[] = [
   {
@@ -73,6 +133,15 @@ const POKEBASTION_SCENES: SceneItem[] = [
       "Branching roguelike starter drafts, evolution trees, and elemental synergy specialization tested with Vitest and Playwright.",
   },
 ];
+
+const GALLERIES = {
+  kibako: KIBAKO_SCENES,
+  macpulse: MACPULSE_SCENES,
+  stress: STRESSALPHA_SCENES,
+  poke: POKEBASTION_SCENES,
+};
+
+type GalleryId = keyof typeof GALLERIES;
 
 function ExternalArrowIcon() {
   return (
@@ -260,7 +329,11 @@ function ProjectStage({
             width={1600}
             height={1000}
             loading="eager"
-            className={`w-full h-full object-cover ${objectPosition} transition-transform duration-300 group-hover:scale-[1.01]`}
+            className={`w-full h-full ${
+              activeScene.contain
+                ? "object-contain p-3 sm:p-5"
+                : `object-cover ${objectPosition}`
+            } transition-transform duration-300 group-hover:scale-[1.01]`}
           />
         </button>
 
@@ -273,18 +346,22 @@ function ProjectStage({
 }
 
 export default function PortfolioPage() {
-  const [stressSceneIdx, setStressSceneIdx] = useState<number>(0);
-  const [pokeSceneIdx, setPokeSceneIdx] = useState<number>(0);
+  const [sceneIdx, setSceneIdx] = useState<Record<GalleryId, number>>({
+    kibako: 0,
+    macpulse: 0,
+    stress: 0,
+    poke: 0,
+  });
   const [skyEnabled, setSkyEnabled] = useState<boolean>(true);
-  const [expandedGallery, setExpandedGallery] = useState<
-    "stress" | "poke" | null
-  >(null);
+  const [expandedGallery, setExpandedGallery] = useState<GalleryId | null>(
+    null
+  );
 
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const lastFocusedRef = useRef<HTMLElement | null>(null);
 
-  const openLightbox = (gallery: "stress" | "poke") => {
+  const openLightbox = (gallery: GalleryId) => {
     lastFocusedRef.current = document.activeElement as HTMLElement | null;
     setExpandedGallery(gallery);
   };
@@ -296,20 +373,24 @@ export default function PortfolioPage() {
     }, 0);
   };
 
-  const activeGalleryScenes =
-    expandedGallery === "stress"
-      ? STRESSALPHA_SCENES
-      : expandedGallery === "poke"
-      ? POKEBASTION_SCENES
-      : null;
-  const activeGalleryIdx =
-    expandedGallery === "stress"
-      ? stressSceneIdx
-      : expandedGallery === "poke"
-      ? pokeSceneIdx
-      : 0;
-  const setActiveGalleryIdx =
-    expandedGallery === "stress" ? setStressSceneIdx : setPokeSceneIdx;
+  const selectScene = (gallery: GalleryId, idx: number) =>
+    setSceneIdx((prev) => ({ ...prev, [gallery]: idx }));
+
+  const stageProps = (gallery: GalleryId) => ({
+    idPrefix: gallery,
+    scenes: GALLERIES[gallery],
+    activeIdx: sceneIdx[gallery],
+    onSelectIdx: (idx: number) => selectScene(gallery, idx),
+    onOpenLightbox: () => openLightbox(gallery),
+  });
+
+  const activeGalleryScenes = expandedGallery
+    ? GALLERIES[expandedGallery]
+    : null;
+  const activeGalleryIdx = expandedGallery ? sceneIdx[expandedGallery] : 0;
+  const setActiveGalleryIdx = (idx: number) => {
+    if (expandedGallery) selectScene(expandedGallery, idx);
+  };
   const expandedScene = activeGalleryScenes
     ? activeGalleryScenes[activeGalleryIdx]
     : null;
@@ -334,19 +415,26 @@ export default function PortfolioPage() {
   }, [isLightboxOpen]);
 
   useEffect(() => {
-    if (!isLightboxOpen || !activeGalleryScenes) return;
+    if (!expandedGallery) return;
+    const lastIdx = GALLERIES[expandedGallery].length - 1;
+    const step = (delta: number) =>
+      setSceneIdx((prev) => ({
+        ...prev,
+        [expandedGallery]: Math.min(
+          lastIdx,
+          Math.max(0, prev[expandedGallery] + delta)
+        ),
+      }));
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         closeLightbox();
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
-        setActiveGalleryIdx((idx) => Math.max(0, idx - 1));
+        step(-1);
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
-        setActiveGalleryIdx((idx) =>
-          Math.min(activeGalleryScenes.length - 1, idx + 1)
-        );
+        step(1);
       } else if (e.key === "Tab" && dialogRef.current) {
         const focusables = dialogRef.current.querySelectorAll<HTMLElement>(
           'button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
@@ -365,7 +453,7 @@ export default function PortfolioPage() {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isLightboxOpen, activeGalleryScenes, setActiveGalleryIdx]);
+  }, [expandedGallery]);
 
   return (
     <div className="min-h-screen relative flex flex-col">
@@ -454,6 +542,104 @@ export default function PortfolioPage() {
 
         {/* FLAGSHIP WORK: Asymmetric Editorial Spreads */}
         <section id="projects" className="scroll-mt-20">
+          {/* Kibako */}
+          <article className="py-12 sm:py-16 border-b border-rule grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+            <div className="lg:col-span-4 flex flex-col justify-between">
+              <div>
+                <h2 className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.02em] text-ink">
+                  Kibako
+                </h2>
+                <p className="mt-4 text-sm sm:text-[15px] text-inkMuted leading-relaxed">
+                  Second brain that lives in an Obsidian vault. Recipes, people,
+                  books, and study notes stay plain Markdown, and Kibako draws
+                  them as cards and pages, with no database and no account.
+                </p>
+                <p className="mt-3 text-sm sm:text-[15px] text-inkMuted leading-relaxed">
+                  AI assistants add notes through a small MCP server, and their
+                  changes to existing notes wait for approval. Each kind of note
+                  is one file that names its fields and sections, so a new
+                  collection takes a few lines of YAML.
+                </p>
+
+                <div className="mt-6 flex flex-wrap items-center gap-3 font-mono text-xs">
+                  <a
+                    href="https://github.com/kding60/kibako"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3.5 py-2 rounded-[5px] bg-accent text-ground font-semibold inline-flex items-center gap-1.5 hover:bg-ink transition-colors"
+                  >
+                    View on GitHub <ExternalArrowIcon />
+                  </a>
+                </div>
+              </div>
+
+              <div className="mt-8 pt-4 border-t border-rule font-mono text-xs text-inkMuted leading-relaxed">
+                TypeScript · React · Tailwind CSS · Obsidian API · MCP · Zod ·
+                Vitest
+              </div>
+            </div>
+
+            <div className="lg:col-span-8">
+              <ProjectStage
+                {...stageProps("kibako")}
+                objectPosition="object-top"
+              />
+            </div>
+          </article>
+
+          {/* MacPulse */}
+          <article className="py-12 sm:py-16 border-b border-rule grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+            <div className="lg:col-span-4 flex flex-col justify-between">
+              <div>
+                <h2 className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.02em] text-ink">
+                  MacPulse
+                </h2>
+                <p className="mt-4 text-sm sm:text-[15px] text-inkMuted leading-relaxed">
+                  Native macOS menu bar utility for CPU, memory, storage,
+                  network, and battery stats, with a safe junk cleaner and a
+                  built-in speed test. Battery updates are event-driven and
+                  polling is tied to the open popover, so idle CPU stays near
+                  zero.
+                </p>
+                <p className="mt-3 text-sm sm:text-[15px] text-inkMuted leading-relaxed">
+                  Limits Apple Silicon charging anywhere from 50% to 100%
+                  through a small helper that writes the battery controller
+                  keys, with one-click Discharge and Top Up.
+                </p>
+
+                <div className="mt-6 flex flex-wrap items-center gap-3 font-mono text-xs">
+                  <a
+                    href="https://github.com/kding60/MacPulse/releases/latest"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3.5 py-2 rounded-[5px] bg-accent text-ground font-semibold inline-flex items-center gap-1.5 hover:bg-ink transition-colors"
+                  >
+                    Download <ExternalArrowIcon />
+                  </a>
+                  <a
+                    href="https://github.com/kding60/MacPulse"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3.5 py-2 rounded-[5px] border border-rule text-ink hover:border-inkMuted inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    Source <ExternalArrowIcon />
+                  </a>
+                </div>
+              </div>
+
+              <div className="mt-8 pt-4 border-t border-rule font-mono text-xs text-inkMuted leading-relaxed">
+                Swift 6 · SwiftUI · IOKit · CoreWLAN · IOBluetooth
+              </div>
+            </div>
+
+            <div className="lg:col-span-8">
+              <ProjectStage
+                {...stageProps("macpulse")}
+                objectPosition="object-center"
+              />
+            </div>
+          </article>
+
           {/* StressAlpha */}
           <article className="py-12 sm:py-16 border-b border-rule grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
             <div className="lg:col-span-4 flex flex-col justify-between">
@@ -502,11 +688,7 @@ export default function PortfolioPage() {
 
             <div className="lg:col-span-8">
               <ProjectStage
-                idPrefix="stress"
-                scenes={STRESSALPHA_SCENES}
-                activeIdx={stressSceneIdx}
-                onSelectIdx={setStressSceneIdx}
-                onOpenLightbox={() => openLightbox("stress")}
+                {...stageProps("stress")}
                 objectPosition="object-top"
               />
             </div>
@@ -564,11 +746,7 @@ export default function PortfolioPage() {
 
             <div className="lg:col-span-8">
               <ProjectStage
-                idPrefix="poke"
-                scenes={POKEBASTION_SCENES}
-                activeIdx={pokeSceneIdx}
-                onSelectIdx={setPokeSceneIdx}
-                onOpenLightbox={() => openLightbox("poke")}
+                {...stageProps("poke")}
                 objectPosition="object-center"
               />
             </div>
@@ -748,14 +926,14 @@ export default function PortfolioPage() {
                   <dt className="font-mono text-xs text-ink mb-1">Languages</dt>
                   <dd className="text-inkMuted leading-relaxed">
                     Python · TypeScript · JavaScript · Java · C# · SQL · Scala ·
-                    C++
+                    C++ · Swift
                   </dd>
                 </div>
                 <div>
                   <dt className="font-mono text-xs text-ink mb-1">Frontend</dt>
                   <dd className="text-inkMuted leading-relaxed">
                     React · Next.js · Angular · TanStack Query · Tailwind CSS ·
-                    Phaser 3
+                    Phaser 3 · SwiftUI
                   </dd>
                 </div>
                 <div>

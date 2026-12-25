@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Kevin Ding — Software Engineer",
   description:
-    "Software Engineer at Amazon Prime Video · M.S. CS (Machine Learning) at Georgia Tech. Creator of StressAlpha and PokéBastion TD.",
+    "Software Engineer at Amazon Prime Video · M.S. CS (Machine Learning) at Georgia Tech. Creator of Kibako, MacPulse, StressAlpha, and PokéBastion TD.",
 };
 
 export default function RootLayout({
