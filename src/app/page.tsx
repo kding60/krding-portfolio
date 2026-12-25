@@ -77,6 +77,8 @@ export default function PortfolioPage() {
       <header
         className={`fixed inset-x-0 top-0 z-40 transition-colors duration-300 ${
           pastHero ? "bg-ground" : ""
+        } after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-6 after:bg-gradient-to-b after:from-ground after:to-transparent after:transition-opacity after:duration-300 ${
+          pastHero ? "after:opacity-100" : "after:opacity-0"
         }`}
       >
         <div className="page-width h-14 sm:h-16 flex items-center justify-between gap-4">

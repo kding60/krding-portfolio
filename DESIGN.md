@@ -70,12 +70,16 @@ The scene is the one bold element. Nothing else on the page competes with it.
 ## The scene (`src/components/NightLake.tsx`)
 
 - A WebGL fragment shader draws the sky, moon, ridges, water, lanterns and the name's reflection.
-- **Night, not dusk.** The top of the sky is close to the ground colour and the glow belongs to the horizon. The moon is a quiet detail and must not light up one patch of sky.
+- **Night, not dusk.** The top of the sky is close to the ground colour and the glow belongs to the horizon. The moon is a quiet detail with a clear rim and must not light up one patch of sky.
 - **Lanterns** are paper boxes with round shoulders and a square opening, about 1.3 times as tall as wide. No two are quite alike. A full dome reads as a light bulb, and a flat top as a lampshade.
-  - They rise in three flights with periods of 2 : 3 : 4, spaced so that they stay apart. Check the whole cycle again after changing a size, lane or period.
+  - They rise in three flights with periods of 2 : 3 : 4, spaced so that they stay apart and seldom pass in front of a tower, where a lantern looks stuck to it. Lanterns of one side do not climb in a straight column. Check the whole cycle again after changing a size, lane or period.
   - Phones have their own, smaller set (`PHONE_FLIGHTS`): closer in size and balanced left and right. Under the closing words they keep to the sides (`PHONE_CLOSING_FLIGHTS`).
 - On a narrow screen the valley is drawn closer together (`span`), so that its layered sides stay in view.
-- The reflection is drawn from the heading's own font, and drawn again when that font changes.
+- **Towers.** A pagoda on the left shore and a low pavilion on the right, small, soft and half hidden by trees. Lamplight comes from the windows and fades under the eaves; no glowing outlines and no evenly striped windows, which look drawn. Beside a wide name there is only room for the pagoda, on a rise above it. The closing lake has them too, except on phones.
+- **Shoreline.** Mist drifts in patches and the banks meet the water unevenly, so no straight bright line runs across the page.
+- Lantern reflections are short streaks at the lantern's mirrored height. This length was picked over a taller and a shorter one in blind reviews: do not shorten it further.
+- The towers' reflections move less than the hills', or their small windows break into scribbles.
+- The reflection of the name is drawn from the heading's own font, and drawn again when that font changes.
 - It paints at 30 frames a second at most, at no more than 1.5 pixels per CSS pixel, and stops when it is off screen, in a hidden tab or behind the screenshot viewer.
 - With reduced motion the scene is still. Without WebGL a CSS gradient takes its place.
 

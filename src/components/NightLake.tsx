@@ -25,6 +25,8 @@ uniform sampler2D headline;
 uniform vec4 headlineBox; // left, bottom, width, height
 uniform vec3 moon; // x, y, radius; no moon at radius 0
 uniform float span; // draws the valley closer together on a narrow screen
+uniform vec4 pagoda; // x, foot, height, tiers; none at height 0
+uniform vec4 pavilion;
 uniform float ceiling; // how far the sky darkens into the page above
 
 const vec3 GROUND = vec3(0.024, 0.039, 0.075);
@@ -86,8 +88,59 @@ float afterglow(vec2 p) {
   return exp(-dot(d, d) * 1.6);
 }
 
-// soft is the width of an outline: crisp in the air, wider in the water
-vec3 farScene(vec2 p, float soft) {
+// A tiered tower seen from across the water. x is its solid outline, y the lamp
+// light in it, z the moonlight on its roofs. Storeys get lower and narrower as
+// they rise, and each has three visible faces that are lit differently.
+vec3 tower(vec2 p, vec4 t, float girth, float soft) {
+  if (t.z <= 0.0) return vec3(0.0);
+  vec2 q = (p - t.xy) / t.z;
+  float ax = abs(q.x), n = t.w;
+  if (ax > girth * 1.2 || q.y < -0.12 || q.y > 1.4) return vec3(0.0);
+  float px = soft / t.z * 1.25, pf = px * n;
+  float y = q.y * (0.80 + 0.20 * q.y) * n;
+  float i = clamp(floor(y), 0.0, n - 1.0), f = y - i;
+  float top = step(n - 1.5, i);
+  float eave = girth * (1.0 - 0.42 * i / n), wall = eave * 0.70;
+  float crown = mix(girth * (1.0 - 0.42 * (i + 1.0) / n) * 0.70, 0.0, top);
+
+  // Shallow roofs: thin at the tips, which lift only a little
+  float u = clamp(ax / eave, 0.0, 1.0);
+  float under = 0.67 + 0.09 * u * u * u * u;
+  float slope = pow(clamp((ax - crown) / (eave - crown), 0.0, 1.0), 0.62);
+  float over = mix(1.02 - 0.24 * slope, 1.42 - 0.64 * slope, top);
+  float across = 1.0 - smoothstep(eave - px, eave + px, ax);
+  float roof = smoothstep(under - pf, under + pf, f) * (1.0 - smoothstep(over - pf, over + pf, f)) * across;
+  float body = (1.0 - smoothstep(wall - px, wall + px, ax)) * (1.0 - smoothstep(0.72, 0.72 + pf, f));
+  float ledge = (1.0 - smoothstep(wall * 1.13 - px, wall * 1.13 + px, ax)) * (1.0 - smoothstep(0.07, 0.07 + pf, f));
+  float mast = top * (1.0 - smoothstep(0.007, 0.007 + 2.0 * px, ax)) * step(1.2, f) * (1.0 - smoothstep(1.80, 1.95, f));
+  float solid = max(max(roof, max(body, ledge)), mast * 0.8);
+
+  // Lamps behind paper: the front is always lit, a few side rooms are nearly out,
+  // and a low building keeps every lamp burning
+  float v = q.x / wall;
+  float face = v < -0.44 ? 0.0 : v > 0.44 ? 2.0 : 1.0;
+  float low = step(n, 2.5), front = face > 0.5 && face < 1.5 ? 1.0 : 0.0;
+  float turned = mix(mix(face < 0.5 ? 0.55 : 0.38, 0.72, low), 1.0, front);
+  float lamp = hash1(i * 5.0 + face * 11.0 + n * 3.0);
+  lamp = turned * mix(0.14, 0.62 + 0.38 * lamp, max(max(front, low), smoothstep(0.26, 0.40, lamp)));
+  lamp *= 1.0 + 0.20 * low;
+  float local = face > 0.5 && face < 1.5 ? v / 0.44 : (abs(v) - 0.72) / 0.28;
+  float blur = px / wall * 2.0;
+  float pane = 1.0 - smoothstep(0.66 - blur, 0.84 + blur, abs(local));
+  pane *= 0.62 + 0.38 * smoothstep(0.0, 0.10 + blur, abs(fract(local * 1.5 + 0.5) - 0.5) - 0.03);
+  float glow = smoothstep(0.10 - pf, 0.20 + pf, f) * (1.0 - smoothstep(0.42 - pf, 0.58 + pf, f));
+  float lit = body * pane * glow * lamp * (0.62 + 0.55 * f);
+  // It spills onto the wall and the underside of the eaves, and is gone at the tips
+  float spill = exp(-pow((f - 0.56) / 0.17, 2.0)) * (1.0 - smoothstep(0.25, 0.95, u));
+  lit = max(lit, (0.20 + 0.08 * low) * spill * solid * step(f, 0.86));
+  float moonlit = roof * exp(-pow((over - f) / (0.07 + pf), 2.0)) * (0.35 + 0.65 * smoothstep(-0.4, 0.8, q.x / eave));
+  return vec3(solid, lit * step(0.0, q.y), moonlit);
+}
+
+// soft is the width of an outline: crisp in the air, wider in the water. spot is
+// where the towers are looked up: small lit windows show every ripple, so in the
+// water they are moved less than the hills
+vec3 farScene(vec2 p, vec2 spot, float soft) {
   float tree = p.x * 150.0;
   p.x *= span;
   float light = afterglow(p);
@@ -119,16 +172,39 @@ vec3 farScene(vec2 p, float soft) {
   rock = mix(rock, mist, clamp(exp(-y * 21.0) * (0.12 + 1.15 * wisp), 0.0, 0.90));
   col = mix(col, rock, inside);
 
+  // Towers among the trees, their feet hidden by the woods in front. In the water they keep more of their shape, and their lamps carry
+  float blurred = max(soft - 1.05 / size.y, 0.0), shape = soft - 0.45 * blurred;
+  vec3 built = max(tower(spot, pagoda, 0.235, shape), tower(spot, pavilion, 0.64, shape));
+  built.y *= 1.0 + 0.9 * smoothstep(0.0, 0.008, blurred);
+  vec3 timber = mix(vec3(0.026, 0.034, 0.050), mist, 0.05 + 0.45 * exp(-y * 26.0) * wisp);
+  col = mix(col, timber + vec3(0.034, 0.042, 0.050) * built.z, built.x * 0.96);
+  vec2 halo = (spot - pagoda.xy - vec2(0.0, 0.42 * pagoda.z)) / max(pagoda.z, 0.001) * vec2(2.3, 1.7);
+  col += vec3(0.075, 0.032, 0.009) * exp(-dot(halo, halo)) * step(0.001, pagoda.z);
+  halo = (spot - pavilion.xy - vec2(0.0, 0.45 * pavilion.z)) / max(pavilion.z, 0.001) * vec2(0.95, 1.05);
+  col += vec3(0.075, 0.032, 0.009) * exp(-dot(halo, halo)) * step(0.001, pavilion.z);
+  col += mix(vec3(1.25, 0.42, 0.075), vec3(1.55, 0.72, 0.20), built.y) * built.y;
+
   // The near shore: two wooded points that leave the water open between them
   float wood = (0.004 + 0.012 * firs(tree)) * (0.3 + noise1(p.x * 22.0) + 0.5 * abs(side));
   top = 0.105 * smoothstep(0.30, 1.05, abs(side)) - 0.012
     + (0.026 * noise1(p.x * 7.0) + wood) * smoothstep(0.22, 0.5, abs(side));
-  inside = 1.0 - smoothstep(top - soft, top + soft, p.y);
+  // A wooded rise under the pagoda, falling away towards the open water
+  float away = spot.x - pagoda.x;
+  float knoll = pagoda.y + 0.010 - (away > 0.0 ? 0.62 : 0.10) * max(abs(away) - 0.030, 0.0) + 1.1 * wood;
+  // Taller trees stand around it and break its outline
+  knoll += 0.026 * firs(tree * 0.42 + 0.3) * exp(-pow((abs(away) - 0.040) / 0.022, 2.0));
+  if (pagoda.z > 0.0) top = max(top, knoll);
+  // The pavilion stands on a level bank with trees before it
+  float terrace = pavilion.y - 0.010 - 0.55 * max(abs(spot.x - pavilion.x) - 0.034, 0.0) + 0.8 * wood
+    + 0.008 * firs(tree * 0.8 + 0.6);
+  if (pavilion.z > 0.0) top = max(top, terrace);
+  float melt = soft + max(soft - 1.3 / size.y, 0.0) * 2.2;
+  inside = 1.0 - smoothstep(top - melt, top + melt, p.y);
   rock = mix(vec3(0.024, 0.032, 0.046), mist, clamp(exp(-y * 38.0) * wisp * 0.75, 0.0, 0.6));
   return mix(col, rock, inside) * NIGHT;
 }
 
-// A full moon: a face near white, a bloom that melts its rim into the haze, and
+// A full moon: a face near white, a clear rim with a bloom around it, and
 // a wisp of cloud drawn across it
 float sea(vec2 q, vec2 at, vec2 spread) {
   vec2 d = (q - at) / spread;
@@ -144,7 +220,7 @@ vec3 moonOver(vec3 col, vec2 p) {
   float drift = fbm(vec2(q.x * 0.20 - q.y * 0.10 - time * 0.012, q.y * 0.85 + 3.0));
   float cloud = smoothstep(0.34, 0.72, drift);
   float across = (q.y + 0.30 - 0.22 * q.x + (drift - 0.5) * 2.2) / 0.50;
-  float wisp = clamp(0.50 * exp(-across * across) + 0.18 * cloud, 0.0, 0.62);
+  float wisp = clamp(0.36 * exp(-across * across) + 0.12 * cloud, 0.0, 0.45);
 
   // The seas lie as on the real moon: a wide one to the left, a chain to the right
   float seas = 0.60 * sea(q, vec2(-0.48, 0.10), vec2(0.30, 0.46))
@@ -152,10 +228,11 @@ vec3 moonOver(vec3 col, vec2 p) {
     + 0.80 * sea(q, vec2(0.27, 0.36), vec2(0.20, 0.18))
     + 0.80 * sea(q, vec2(0.46, 0.10), vec2(0.24, 0.20))
     + 0.45 * sea(q, vec2(-0.18, -0.36), vec2(0.28, 0.18));
-  vec3 face = vec3(0.93, 0.92, 0.88) * (1.0 - 0.06 * r * r);
-  face -= vec3(0.085, 0.074, 0.054) * min(seas, 1.0);
+  vec3 face = vec3(0.98, 0.97, 0.93) * (1.0 - 0.09 * r * r * r);
+  face -= vec3(0.150, 0.132, 0.100) * min(seas, 1.0);
   face = mix(face, vec3(0.52, 0.60, 0.74), wisp);
-  float disc = 1.0 - smoothstep(0.84, 1.14, r);
+  float rim = 1.4 / (moon.z * size.y);
+  float disc = 1.0 - smoothstep(1.0 - rim, 1.0 + rim, r);
 
   // Light hugging the rim, then the wide glow, both caught by the cloud
   float off = max(r - 0.96, 0.0);
@@ -258,7 +335,9 @@ vec3 lanternColumns(vec2 p, float depth, float tilt, float glint) {
     float dx = (p.x - l.x + tilt * (0.006 + depth * 0.09)) / wide;
     dx *= dx;
     if (l.w <= 0.0 || dx > 9.0) continue;
-    float dy = (depth - l.y) / (0.035 + l.y * 0.30);
+    // Ripples stretch it, a little more on the side towards the viewer
+    float tall = 0.006 + l.z * 0.75 + l.y * 0.11;
+    float dy = (depth - l.y) / (depth > l.y ? tall * 1.25 : tall);
     col += vec3(1.0, 0.56, 0.20) * l.w * exp(-dx - dy * dy) * l.z / wide;
   }
   return col * (0.10 + 0.75 * glint) * (1.0 - 0.85 * smoothstep(0.12, 0.27, depth));
@@ -273,9 +352,13 @@ float headlineAt(vec2 p, float blur) {
 void main() {
   vec2 p = vec2((gl_FragCoord.x - 0.5 * size.x) / size.y, gl_FragCoord.y / size.y - shore);
   vec3 col;
+  // The banks reach into the water by uneven steps; the far shore stays level
+  float land = smoothstep(0.30, 0.80, abs(p.x * span - 0.13));
+  float bay = land * (0.004 + 0.011 * noise1(p.x * 13.0) + 0.005 * noise1(p.x * 41.0 + 3.0));
   float depth = max(-p.y, 0.0);
-  if (p.y >= 0.0) {
-    col = farScene(p, 1.0 / size.y);
+  if (p.y >= -bay) {
+    vec2 at = vec2(p.x, p.y + bay);
+    col = farScene(at, at, 1.0 / size.y);
     // Overhead the scene meets the page above it
     col = mix(col, GROUND, smoothstep(0.62 - shore, 1.0 - shore, p.y) * ceiling);
     col = lanternLight(moonOver(col, p), p);
@@ -290,9 +373,11 @@ void main() {
     float tilt = swell * 0.55 + fine * (0.25 + 0.75 * wind);
     float reach = smoothstep(0.0, 0.16, depth);
 
-    vec2 m = vec2(p.x + tilt * 0.030 * reach, max(depth + tilt * 0.115 * reach, 0.0));
+    vec2 m = vec2(p.x + tilt * 0.030 * reach, max(depth - bay + tilt * 0.115 * reach, 0.0));
     float mirror = mix(0.86, 0.50, smoothstep(0.0, 0.30, depth));
-    col = farScene(m, 1.2 / size.y + depth * 0.05) * mirror;
+    float sway = (swell * 0.55 + fine * 0.30) * reach;
+    vec2 calm = vec2(p.x + sway * 0.022, max(depth - bay + sway * 0.045, 0.0));
+    col = farScene(m, calm, 1.2 / size.y + depth * 0.05) * mirror;
     col += vec3(0.060, 0.074, 0.094) * NIGHT * tilt * (0.3 + reach) * (0.4 + afterglow(vec2(p.x, 0.1)));
     col += lanternColumns(p, depth, tilt,
       smoothstep(-0.04, 0.32, fine + swell * 0.35));
@@ -303,12 +388,15 @@ void main() {
       * (1.0 - smoothstep(0.10, 0.22, depth)) * step(0.0001, moon.z);
     vec2 h = vec2(p.x + tilt * 0.016 * reach, depth + tilt * 0.060 * reach);
     col += vec3(0.78, 0.83, 0.92) * headlineAt(h, 0.5 + depth * 16.0)
-      * 0.35 * (1.0 - smoothstep(0.0, min(0.17, headlineBox.w * 0.85), depth));
+      * 0.30 * (1.0 - smoothstep(0.0, min(0.17, headlineBox.w * 0.85), depth));
     col = mix(col, GROUND, smoothstep(shore * 0.35, shore * 0.98, depth));
   }
-  // Mist lies on the shoreline and hides where lake and land meet
-  float lying = exp(-abs(p.y) * 58.0) * (0.40 + 0.60 * noise(vec2(p.x * 3.0 + time * 0.02, 2.0)));
-  col = mix(col, vec3(0.150, 0.180, 0.222) * NIGHT * (0.75 + 0.6 * afterglow(vec2(p.x, 0.1))), lying * 0.68);
+  // Mist drifts over the far water in banks. It climbs the shore softly and thins
+  // out along the woods, so it never draws a line from side to side
+  float drift = fbm(vec2(p.x * 2.3 - time * 0.012, p.y * 16.0 + time * 0.004 + 6.0));
+  float lying = exp(-(p.y > 0.0 ? p.y * 30.0 : -p.y * 75.0));
+  lying *= (0.10 + 0.90 * smoothstep(0.32, 0.68, drift)) * (1.0 - 0.72 * land);
+  col = mix(col, vec3(0.150, 0.180, 0.222) * NIGHT * (0.70 + 0.6 * afterglow(vec2(p.x, 0.1))), lying * 0.52);
   // Grain hides banding in the dark gradients
   col += (hash(gl_FragCoord.xy + fract(time) * 61.0) - 0.5) * 0.014;
   gl_FragColor = vec4(col, 1.0);
@@ -320,8 +408,8 @@ void main() {
  * are spaced evenly in it, so at any moment each flight shows the same mix of
  * low and high, small and large. Every one grows as it rises, because the wind
  * brings it closer. The periods are 2 : 3 : 4, and the lanes and phases were
- * searched over the whole cycle so that no lantern meets another or the moon, on
- * a wide screen or a phone: search again after changing a size, lane or period.
+ * searched over the whole cycle so that no lantern meets another or the moon,
+ * and few pass in front of a tower: search again after changing a size, lane or period.
  */
 interface Flight {
   period: number;
@@ -336,33 +424,33 @@ const FLIGHTS: Flight[] = [
     period: 208,
     size: [0.009, 0.015],
     paths: [
-      [-0.12, -0.3, 0.989],
-      [0.14, 0.32, 0.293],
-      [-0.1, -0.3, 0.734],
+      [-0.02, -0.11, 0.093],
+      [0.2, 0.06, 0.397],
+      [-0.37, -0.28, 0.838],
     ],
   },
   {
     period: 156,
     size: [0.0125, 0.026],
     paths: [
-      [0.92, 0.39, 0.988],
-      [-0.92, -0.4, 0.236],
-      [0.68, 0.37, 0.556],
-      [-0.69, -0.37, 0.814],
+      [0.94, 0.43, 0.788],
+      [-0.4, -0.41, 0.036],
+      [0.5, 0.43, 0.356],
+      [-0.51, -0.42, 0.614],
     ],
   },
   {
     period: 104,
     size: [0.018, 0.041],
     paths: [
-      [0.84, 0.88, 0.122],
-      [-0.76, -0.58, 0.247],
-      [0.75, 0.57, 0.372],
-      [-0.85, -0.9, 0.497],
-      [0.85, 0.92, 0.622],
-      [-0.74, -0.6, 0.747],
-      [0.76, 0.6, 0.872],
-      [-0.84, -0.87, 0.997],
+      [0.94, 0.88, 0.837],
+      [-0.58, -0.68, 0.962],
+      [0.6, 0.65, 0.087],
+      [-0.94, -0.94, 0.212],
+      [0.94, 0.86, 0.337],
+      [-0.62, -0.6, 0.462],
+      [0.58, 0.7, 0.587],
+      [-0.94, -0.94, 0.712],
     ],
   },
 ];
@@ -413,6 +501,8 @@ const PHONE_CLOSING_FLIGHTS: Flight[] = [
 
 /** Set to false for the same night without a moon or its glitter. */
 const MOON = true;
+/** A pagoda and a pavilion on the far shore. */
+const TOWERS = true;
 
 /** Over the valley, right of the middle, and clear of the lanterns' lanes. */
 const moonAt = (halfWidth: number, sky: number): [number, number, number] => [
@@ -497,6 +587,8 @@ export function NightLake({
     const uShore = at("shore");
     const uMoon = at("moon");
     const uSpan = at("span");
+    const uPagoda = at("pagoda");
+    const uPavilion = at("pavilion");
     // Only a scene that follows other content has to fade into it at the top
     gl.uniform1f(at("ceiling"), headlineRef ? 0.5 : 0.95);
     gl.uniform4f(uBox, 0, 0, 0, 0);
@@ -548,8 +640,10 @@ export function NightLake({
           const behindName =
             1 - ease(0, 0.06, Math.abs(x) - z * 0.6 - nameHalf);
           const clear = ease(nameTop, nameTop + 0.03, y - z);
-          // The far flight rises in the middle, where the closing words stand
-          const shown = phone || headlineRef || flight > 0;
+          // The closing words stand in the middle: no far flight there, and on a
+          // tablet only the near one, which keeps to the sides
+          const shown =
+            phone || headlineRef || flight > (width < 1000 ? 1 : 0);
           const light =
             (shown ? 1 : 0) *
             ease(0, 0.09, rise) *
@@ -651,6 +745,26 @@ export function NightLake({
       drawHeadline();
       gl.uniform1f(uShore, waterline);
       // A phone sees only the open middle of the valley: bring its sides in
+      const halfWidth = width / height / 2;
+      const room = halfWidth - nameHalf;
+      const tall = TOWERS ? 1 : 0;
+      if (!headlineRef) {
+        // The closing words keep the middle, so both stand well to the sides. On a
+        // phone the sides belong to the lanterns
+        const roomy = tall && width >= 640 ? 1 : 0;
+        // The bank is higher the farther out it is, and the pavilion stands on it
+        const out = halfWidth * 0.75;
+        const bank = 0.105 * ease(0.3, 1.05, out - 0.13);
+        gl.uniform4f(uPagoda, -halfWidth * 0.74, 0.08, 0.17 * roomy, 5);
+        gl.uniform4f(uPavilion, out, 0.018 + bank, 0.058 * roomy, 2);
+      } else if (room > 0.2) {
+        gl.uniform4f(uPagoda, -nameHalf - room * 0.46, 0.055, 0.172 * tall, 5);
+        gl.uniform4f(uPavilion, nameHalf + room * 0.42, 0.030, 0.058 * tall, 2);
+      } else {
+        // No room beside the name: the pagoda stands on the slope above it
+        gl.uniform4f(uPagoda, -halfWidth * 0.74, 0.09, 0.122 * tall, 5);
+        gl.uniform4f(uPavilion, 0, 0, 0, 2);
+      }
       gl.uniform1f(uSpan, Math.max(1, Math.min(2.4, (1.1 * height) / width)));
       // Under the closing words the sky stays empty
       const [moonX, moonY, moonR] = moonAt(width / height / 2, 1 - waterline);
