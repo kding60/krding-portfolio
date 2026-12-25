@@ -24,6 +24,7 @@ uniform vec4 lanterns[${MAX_LANTERNS}]; // x, y, half height, brightness
 uniform sampler2D headline;
 uniform vec4 headlineBox; // left, bottom, width, height
 uniform vec3 moon; // x, y, radius; no moon at radius 0
+uniform float span; // draws the valley closer together on a narrow screen
 uniform float ceiling; // how far the sky darkens into the page above
 
 const vec3 GROUND = vec3(0.024, 0.039, 0.075);
@@ -87,6 +88,8 @@ float afterglow(vec2 p) {
 
 // soft is the width of an outline: crisp in the air, wider in the water
 vec3 farScene(vec2 p, float soft) {
+  float tree = p.x * 150.0;
+  p.x *= span;
   float light = afterglow(p);
   float y = max(p.y, 0.0);
 
@@ -117,7 +120,7 @@ vec3 farScene(vec2 p, float soft) {
   col = mix(col, rock, inside);
 
   // The near shore: two wooded points that leave the water open between them
-  float wood = (0.004 + 0.012 * firs(p.x * 150.0)) * (0.3 + noise1(p.x * 22.0) + 0.5 * abs(side));
+  float wood = (0.004 + 0.012 * firs(tree)) * (0.3 + noise1(p.x * 22.0) + 0.5 * abs(side));
   top = 0.105 * smoothstep(0.30, 1.05, abs(side)) - 0.012
     + (0.026 * noise1(p.x * 7.0) + wood) * smoothstep(0.22, 0.5, abs(side));
   inside = 1.0 - smoothstep(top - soft, top + soft, p.y);
@@ -184,16 +187,17 @@ vec3 lanternLight(vec3 col, vec2 p) {
 
     // A soft paper box of four panels, turned a little away from the viewer:
     // fold is where the corner nearest to us stands between the two sides
-    float yaw = (0.14 + 0.50 * fract(a * 7.3)) * (c < 0.5 ? -1.0 : 1.0) + 0.05 * sin(time * 0.11 + b * 30.0);
+    float yaw = (0.14 + 0.50 * fract(a * 7.3)) * (mod(float(i), 2.0) < 0.5 ? -1.0 : 1.0) + 0.05 * sin(time * 0.11 + b * 30.0);
     float across = abs(cos(yaw)) + abs(sin(yaw));
     float fold = sign(yaw) * (abs(cos(yaw)) - abs(sin(yaw))) / across;
     float up = clamp((q.y + 1.0) * 0.5, 0.0, 1.0);
     float half_ = (0.44 + 0.175 * across) * (0.96 + 0.08 * b);
-    // Sides a little full with warm air, and a broad top with rounded corners
+    // Sides a little full with warm air, and round shoulders, no two crowns quite alike
     float below = 1.0 - min(up / 0.80, 1.0);
     half_ *= 1.0 - (0.27 - 0.06 * c) * pow(below, 1.45);
-    float corner = max(up - 0.74, 0.0) / 0.27;
-    half_ *= pow(max(0.02, 1.0 - corner * corner * corner), 0.40);
+    float bend = 0.50 + 0.08 * b;
+    float corner = max(up - bend, 0.0) / (1.01 - bend);
+    half_ *= pow(max(0.02, 1.0 - corner * corner * corner), 0.47);
     half_ += near * 0.014 * sin(q.y * 6.5 + a * 30.0) * (1.0 - up);
     float u = clamp(q.x / max(half_, 0.05), -1.0, 1.0);
     // Seen from below: the hem is highest at the near corner, the far rim lowest
@@ -201,7 +205,7 @@ vec3 lanternLight(vec3 col, vec2 p) {
     float hem = -0.93 + 0.075 * (1.0 - abs(u - fold) / (1.0 + sign(u - fold) * -fold));
     float mouth = -0.93 - 0.075 * (1.0 - abs(u + fold) / (1.0 + sign(u + fold) * fold));
     float body = (1.0 - smoothstep(half_ - edge, half_ + edge, abs(q.x)))
-      * (1.0 - smoothstep(0.955 - edge, 0.955 + edge, q.y + 0.13 * q.x * q.x))
+      * (1.0 - smoothstep(0.955 - edge, 0.955 + edge, q.y + (0.20 + 0.14 * a) * q.x * q.x + (c - 0.5) * 0.12 * q.x))
       * smoothstep(mouth - edge, mouth + edge, q.y);
     if (body <= 0.0) continue;
 
@@ -213,7 +217,7 @@ vec3 lanternLight(vec3 col, vec2 p) {
     // Light falls off from the flame to the crown and round the sides
     float rise = q.y + 0.86;
     float lit = exp(-(q.x * q.x * 0.9 + rise * rise * 0.40));
-    lit *= (1.04 - 0.16 * panel * panel) * (1.0 - 0.24 * turned);
+    lit *= (1.04 - 0.16 * panel * panel) * (1.0 - 0.15 * turned);
     if (near > 0.0) {
       // Creases in the thin paper, and the fold where two panels meet
       float turn = panel * 0.5 + right * 3.0 + a * 40.0;
@@ -221,7 +225,7 @@ vec3 lanternLight(vec3 col, vec2 p) {
       float fine = noise(vec2(turn * 11.0 - q.y * 2.0, q.y * 4.0 + b * 30.0)) - 0.5;
       lit *= 1.0 + near * (0.22 * crease + 0.12 * fine);
       float ridge = (u - fold) / 0.045;
-      lit *= 1.0 - near * 0.20 * exp(-ridge * ridge);
+      lit *= 1.0 - near * 0.13 * exp(-ridge * ridge);
     }
     vec3 deep = mix(vec3(0.60, 0.235, 0.075), vec3(0.64, 0.290, 0.110), b);
     vec3 warm = mix(vec3(1.0, 0.54, 0.21), vec3(1.0, 0.63, 0.30), b);
@@ -294,12 +298,12 @@ void main() {
       smoothstep(-0.04, 0.32, fine + swell * 0.35));
     // The moon's path: glitter that widens and breaks towards the viewer
     float path = (p.x - moon.x + tilt * 0.10 * reach) / (0.022 + depth * 0.26);
-    col += vec3(0.33, 0.39, 0.47) * exp(-path * path)
+    col += vec3(0.42, 0.43, 0.45) * exp(-path * path)
       * smoothstep(0.02, 0.34, fine + swell * 0.5)
       * (1.0 - smoothstep(0.10, 0.22, depth)) * step(0.0001, moon.z);
     vec2 h = vec2(p.x + tilt * 0.016 * reach, depth + tilt * 0.060 * reach);
     col += vec3(0.78, 0.83, 0.92) * headlineAt(h, 0.5 + depth * 16.0)
-      * 0.42 * (1.0 - smoothstep(0.0, 0.17, depth));
+      * 0.35 * (1.0 - smoothstep(0.0, min(0.17, headlineBox.w * 0.85), depth));
     col = mix(col, GROUND, smoothstep(shore * 0.35, shore * 0.98, depth));
   }
   // Mist lies on the shoreline and hides where lake and land meet
@@ -363,11 +367,49 @@ const FLIGHTS: Flight[] = [
   },
 ];
 
-/** A phone has room for fewer: which lanterns of each flight it shows. */
-const PHONE_FLIGHTS = {
-  hero: [[0, 2], [0, 2], [3, 5, 7]],
-  closing: [[], [], [0, 1, 3, 6]],
-};
+/** A phone has room for fewer, closer in size, with lanes searched the same way. */
+const PHONE_FLIGHTS: Flight[] = [
+  {
+    period: 208,
+    size: [0.018, 0.023],
+    paths: [
+      [-0.24, -0.59, 0.578],
+      [-0.35, -0.49, 0.078],
+    ],
+  },
+  {
+    period: 156,
+    size: [0.021, 0.031],
+    paths: [
+      [-0.2, 0.39, 0.812],
+      [0.21, 0.3, 0.145],
+      [-0.28, -0.21, 0.478],
+    ],
+  },
+  {
+    period: 104,
+    size: [0.027, 0.043],
+    paths: [
+      [0.85, 0.69, 0.137],
+      [-0.6, -0.79, 0.471],
+      [0.29, 0.77, 0.804],
+    ],
+  },
+];
+
+/** Under the closing words on a phone, lanterns keep to the sides. */
+const PHONE_CLOSING_FLIGHTS: Flight[] = [
+  {
+    period: 104,
+    size: [0.024, 0.039],
+    paths: [
+      [0.84, 0.84, 0.122],
+      [-0.76, -0.76, 0.247],
+      [-0.85, -0.85, 0.497],
+      [0.76, 0.76, 0.872],
+    ],
+  },
+];
 
 /** Set to false for the same night without a moon or its glitter. */
 const MOON = true;
@@ -454,6 +496,7 @@ export function NightLake({
     const uBox = at("headlineBox");
     const uShore = at("shore");
     const uMoon = at("moon");
+    const uSpan = at("span");
     // Only a scene that follows other content has to fade into it at the top
     gl.uniform1f(at("ceiling"), headlineRef ? 0.5 : 0.95);
     gl.uniform4f(uBox, 0, 0, 0, 0);
@@ -485,29 +528,28 @@ export function NightLake({
       const halfWidth = width / height / 2;
       const sky = 1 - waterline;
       const phone = width < 640;
+      const flights = !phone
+        ? FLIGHTS
+        : headlineRef
+          ? PHONE_FLIGHTS
+          : PHONE_CLOSING_FLIGHTS;
       const small = Math.min(1, 0.64 + halfWidth * 0.45);
       let i = 0;
-      FLIGHTS.forEach(({ period, size, paths }, flight) => {
+      flights.forEach(({ period, size, paths }, flight) => {
         paths.forEach(([from, to, start], n) => {
           const seed = flight * 20 + n + 1;
           const rise = (clock / period + start) % 1;
-          const full = size[0] + (size[1] - size[0]) * Math.pow(rise, 0.75);
-          // With few lanterns on a phone, the smallest must not look like specks
-          const grown = phone ? 0.012 + full * 0.66 : full;
+          const grown = size[0] + (size[1] - size[0]) * Math.pow(rise, 0.75);
           const z = grown * small * (0.9 + 0.2 * chance(seed + 40));
           const y = 0.012 + z + rise * (sky - 0.14 - z);
-          // On a phone the closing words need the middle, so lanterns keep outside
-          const drift = phone && !headlineRef ? 0 : ease(0.2, 0.95, rise);
-          const lane = from + (to - from) * drift;
+          const lane = from + (to - from) * ease(0.2, 0.95, rise);
           const x =
             lane * halfWidth + Math.sin(clock * 0.13 + seed * 2.4) * z * 0.35;
           const behindName =
             1 - ease(0, 0.06, Math.abs(x) - z * 0.6 - nameHalf);
-          const clear = ease(nameTop * 0.8, nameTop + 0.05, y - z);
+          const clear = ease(nameTop, nameTop + 0.03, y - z);
           // The far flight rises in the middle, where the closing words stand
-          const shown = phone
-            ? PHONE_FLIGHTS[headlineRef ? "hero" : "closing"][flight].includes(n)
-            : headlineRef || flight > 0;
+          const shown = phone || headlineRef || flight > 0;
           const light =
             (shown ? 1 : 0) *
             ease(0, 0.09, rise) *
@@ -521,6 +563,7 @@ export function NightLake({
           i++;
         });
       });
+      positions.fill(0, i * 4);
       gl.uniform1f(uTime, clock);
       gl.uniform4fv(uLanterns, positions);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -607,6 +650,8 @@ export function NightLake({
       gl.uniform2f(uSize, canvas.width, canvas.height);
       drawHeadline();
       gl.uniform1f(uShore, waterline);
+      // A phone sees only the open middle of the valley: bring its sides in
+      gl.uniform1f(uSpan, Math.max(1, Math.min(2.4, (1.1 * height) / width)));
       // Under the closing words the sky stays empty
       const [moonX, moonY, moonR] = moonAt(width / height / 2, 1 - waterline);
       gl.uniform3f(uMoon, moonX, moonY, MOON && headlineRef ? moonR : 0);

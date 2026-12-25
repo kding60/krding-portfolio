@@ -151,6 +151,25 @@ export default function PortfolioPage() {
                 Off the clock, I exercise, cook, and make apps and games.
               </span>
             </p>
+            {/* A phone's header has no room for these */}
+            <p className="hero-intro sm:hidden mt-4 flex justify-center gap-8 text-ink">
+              <a
+                href="https://github.com/kding60"
+                target="_blank"
+                rel="noreferrer"
+                className={inlineLink}
+              >
+                GitHub
+              </a>
+              <a
+                href="https://www.linkedin.com/in/krding"
+                target="_blank"
+                rel="noreferrer"
+                className={inlineLink}
+              >
+                LinkedIn
+              </a>
+            </p>
           </div>
         </section>
 

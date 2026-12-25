@@ -71,9 +71,10 @@ The scene is the one bold element. Nothing else on the page competes with it.
 
 - A WebGL fragment shader draws the sky, moon, ridges, water, lanterns and the name's reflection.
 - **Night, not dusk.** The top of the sky is close to the ground colour and the glow belongs to the horizon. The moon is a quiet detail and must not light up one patch of sky.
-- **Lanterns** are soft four-panel paper boxes, widest near the top, about 1.3 times as tall as wide.
+- **Lanterns** are paper boxes with round shoulders and a square opening, about 1.3 times as tall as wide. No two are quite alike. A full dome reads as a light bulb, and a flat top as a lampshade.
   - They rise in three flights with periods of 2 : 3 : 4, spaced so that they stay apart. Check the whole cycle again after changing a size, lane or period.
-  - Phones show fewer lanterns with a narrower range of sizes (`PHONE_FLIGHTS`), and keep them off the closing words.
+  - Phones have their own, smaller set (`PHONE_FLIGHTS`): closer in size and balanced left and right. Under the closing words they keep to the sides (`PHONE_CLOSING_FLIGHTS`).
+- On a narrow screen the valley is drawn closer together (`span`), so that its layered sides stay in view.
 - The reflection is drawn from the heading's own font, and drawn again when that font changes.
 - It paints at 30 frames a second at most, at no more than 1.5 pixels per CSS pixel, and stops when it is off screen, in a hidden tab or behind the screenshot viewer.
 - With reduced motion the scene is still. Without WebGL a CSS gradient takes its place.
