@@ -1,26 +1,25 @@
 import type { Config } from "tailwindcss";
 
 const config: Config = {
-  content: [
-    "./src/pages/**/*.{js,ts,jsx,tsx,mdx}",
-    "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
-    "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
-  ],
+  content: ["./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
-        ground: "#090b0f",
-        surface: "#0e1218",
-        surfaceHover: "#141a23",
-        ink: "#eef2f6",
-        inkMuted: "#8e99aa",
-        rule: "#1b212c",
-        accent: "#38bdf8",
+        ground: "#060a13",
+        surface: "#0e1524",
+        rule: "#25304a",
+        ink: "#ebeff7",
+        inkMuted: "#9ba8c0",
+        // The only warm colour: it marks what can be opened
+        lantern: "#e8b777",
+      },
+      borderRadius: {
+        stage: "20px",
       },
       fontFamily: {
         display: ["var(--font-display)", "Georgia", "serif"],
+        signature: ["var(--font-signature)", "cursive"],
         sans: ["var(--font-sans)", "system-ui", "sans-serif"],
-        mono: ["var(--font-mono)", "monospace"],
       },
     },
   },

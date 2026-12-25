@@ -1,11 +1,41 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { Cormorant_Garamond, Hanken_Grotesk, Italianno } from "next/font/google";
 import "./globals.css";
 
+const display = Cormorant_Garamond({
+  subsets: ["latin"],
+  weight: ["300", "400"],
+  variable: "--font-display",
+  display: "swap",
+});
+
+// Only for the name, as a signature
+const signature = Italianno({
+  subsets: ["latin"],
+  weight: "400",
+  variable: "--font-signature",
+  display: "swap",
+});
+
+const sans = Hanken_Grotesk({
+  subsets: ["latin"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
+const title = "Kevin Ding";
+const description =
+  "Software engineer at Amazon Prime Video. Maker of Kibako, MacPulse, StressAlpha and PokéBastion TD.";
+
 export const metadata: Metadata = {
-  title: "Kevin Ding — Software Engineer",
-  description:
-    "Software Engineer at Amazon Prime Video · M.S. CS (Machine Learning) at Georgia Tech. Creator of Kibako, MacPulse, StressAlpha, and PokéBastion TD.",
+  metadataBase: new URL("https://krding.com"),
+  title,
+  description,
+  openGraph: { title, description, url: "/", type: "website" },
+  twitter: { card: "summary_large_image", title, description },
 };
+
+export const viewport: Viewport = { themeColor: "#060a13" };
 
 export default function RootLayout({
   children,
@@ -13,20 +43,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link
-          rel="preconnect"
-          href="https://fonts.gstatic.com"
-          crossOrigin="anonymous"
-        />
-        <link
-          href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
-          rel="stylesheet"
-        />
-      </head>
-      <body className="bg-ground text-ink font-sans antialiased selection:bg-accent selection:text-ground">
+    <html lang="en" className={`${display.variable} ${signature.variable} ${sans.variable}`}>
+      <body className="bg-ground text-ink font-sans antialiased selection:bg-lantern selection:text-ground">
         {children}
       </body>
     </html>

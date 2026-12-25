@@ -2,80 +2,60 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --font-display: "Newsreader", Georgia, serif;
-  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", monospace;
-  --bg-ground: #090b0f;
-  --ink-primary: #eef2f6;
-  --accent-sky: #38bdf8;
-}
-
 html {
   scroll-behavior: smooth;
-  background-color: var(--bg-ground);
-  color: var(--ink-primary);
+  background-color: #060a13;
+  scrollbar-color: #25304a #060a13;
 }
 
-body {
-  background-color: var(--bg-ground);
-  overflow-x: hidden;
-}
-
-/* Custom themed scrollbars */
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-
-::-webkit-scrollbar-track {
-  background: #090b0f;
-  border-left: 1px solid #1b212c;
-}
-
-::-webkit-scrollbar-thumb {
-  background: #1b212c;
-  border: 2px solid #090b0f;
-  border-radius: 4px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #38bdf8;
-}
-
-/* Custom focus ring */
 *:focus-visible {
-  outline: 2px solid var(--accent-sky);
-  outline-offset: 2px;
+  outline: 2px solid #e8b777;
+  outline-offset: 4px;
 }
 
-/* Tabular numeral enforcement */
-.tabular-cell {
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1, "zero" 1;
+@layer components {
+  .page-width {
+    @apply w-full max-w-[1360px] mx-auto px-5 sm:px-10;
+  }
+
+  /* Seen only until the lake is drawn, or without WebGL */
+  .night-sky {
+    background: linear-gradient(#060a13 0%, #10203c 62%, #060a13 100%);
+  }
 }
 
-/* Subtle screen bay transition */
-@keyframes bayReveal {
+/* One arrival: the name rises to the shore, then the introduction */
+@keyframes arrive {
   from {
-    opacity: 0.78;
-    transform: translateY(2px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+    opacity: 0;
   }
 }
 
-.bay-transition {
-  animation: bayReveal 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+.hero-name {
+  animation: arrive 1400ms ease-out backwards;
+}
+
+.hero-intro {
+  animation: arrive 900ms 700ms ease-out backwards;
+}
+
+@keyframes shotEnter {
+  from {
+    opacity: 0.4;
+  }
+}
+
+.shot-enter {
+  animation: shotEnter 220ms ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
-  .bay-transition {
+  .hero-name,
+  .hero-intro,
+  .shot-enter {
     animation: none;
   }
 }
