@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Lightbox } from "@/components/Lightbox";
 import { NightLake } from "@/components/NightLake";
 import { ProjectSection } from "@/components/ProjectSection";
+import { glide } from "@/lib/glide";
 import { PROJECTS } from "@/lib/projects";
 
 const HERO_LAKE = 0.36;
@@ -76,6 +77,7 @@ export default function PortfolioPage() {
     <div className="min-h-screen">
       <a
         href="#projects"
+        onClick={glide}
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-4 focus:z-[60] focus:px-4 focus:py-2 focus:rounded-full focus:bg-lantern focus:text-ground focus:font-semibold"
       >
         Skip to projects
@@ -91,6 +93,7 @@ export default function PortfolioPage() {
         <div className="page-width h-14 sm:h-16 flex items-center justify-between gap-4">
           <a
             href="#top"
+            onClick={glide}
             tabIndex={pastHero ? 0 : -1}
             aria-hidden={!pastHero}
             className={`font-signature text-[2rem] leading-none text-ink transition-opacity duration-300 ${
@@ -103,10 +106,18 @@ export default function PortfolioPage() {
             aria-label="Main"
             className="flex items-center gap-5 sm:gap-8 text-[15px] text-ink"
           >
-            <a href="#projects" className="hover:text-lantern transition-colors">
+            <a
+              href="#projects"
+              onClick={glide}
+              className="hover:text-lantern transition-colors"
+            >
               Projects
             </a>
-            <a href="#experience" className="hover:text-lantern transition-colors">
+            <a
+              href="#experience"
+              onClick={glide}
+              className="hover:text-lantern transition-colors"
+            >
               Experience
             </a>
             <a
@@ -129,7 +140,7 @@ export default function PortfolioPage() {
         </div>
       </header>
 
-      <main>
+      <main className="night-air">
         {/* The name stands on the shore; the lake holds its reflection */}
         <section
           id="top"
@@ -203,7 +214,7 @@ export default function PortfolioPage() {
 
         <section
           id="experience"
-          className="page-width scroll-mt-8 pt-32 sm:pt-48 pb-24 sm:pb-32"
+          className="moonlit page-width scroll-mt-8 pt-32 sm:pt-48 pb-24 sm:pb-32"
         >
           <h2 className="font-display text-[2.75rem] sm:text-6xl leading-none text-ink">
             Experience

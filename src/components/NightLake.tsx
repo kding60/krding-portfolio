@@ -32,6 +32,9 @@ uniform sampler2D headline;
 uniform sampler2D moonFace;
 uniform sampler2D moonGuests; // painted on the face of the moon
 uniform float visit; // how far the guests have come into view
+uniform float warmth; // the small moon under the pointer
+uniform vec4 stray; // a petal from the moon: x, y, turn, strength
+uniform vec2 settled; // how flat it lies on the water, and where it meets it
 uniform vec4 headlineBox; // left, bottom, width, height
 uniform vec4 moon; // x, y, radius, and the width of its glow; no moon at radius 0
 uniform float span; // draws the valley closer together on a narrow screen
@@ -297,19 +300,28 @@ vec3 farScene(vec2 p, vec2 spot, float soft) {
   return mix(col, rock, inside) * NIGHT;
 }
 
-// Osmanthus blossoms let go by the tree on the moon
+// One petal around d = 0; a pixel is as wide as "pixel" in the units of d
+vec3 petal(vec3 col, vec2 d, float grown, float pixel, float turn, float tint, float light, float open) {
+  d = vec2(d.x * cos(turn) + d.y * sin(turn), d.y * cos(turn) - d.x * sin(turn));
+  // Tumbling, it shows its face and then its edge
+  d.y /= mix(0.45 + 0.55 * abs(sin(turn * 1.3 + tint * 9.0)), 1.0, open);
+  d /= grown;
+  // Narrow where it was held, round at the end, with a small notch there
+  float along = d.x / 2.6 + 0.5;
+  float end = clamp(along + 0.15 * exp(-14.0 * d.y * d.y), 0.0, 1.0);
+  float inside = smoothstep(0.0, 1.4 * pixel / grown, 2.2 * max(along, 0.0) * sqrt(1.0 - end) - abs(d.y));
+  vec3 pink = mix(vec3(0.95, 0.60, 0.69), vec3(1.0, 0.80, 0.84), tint);
+  return mix(col, mix(vec3(0.86, 0.36, 0.49), pink, smoothstep(0.05, 0.65, along)), inside * light);
+}
+
+// Petals drifting down past the guests on the moon
 vec3 blossoms(vec3 col, vec2 q) {
   for (int i = 0; i < 9; i++) {
     float a = hash1(float(i) * 3.0 + 5.0), b = hash1(float(i) * 7.0 + 9.0);
     float fall = fract(b + time * (0.030 + 0.016 * a));
     vec2 d = q - vec2(1.7 * (a - 0.5) + 0.10 * sin(time * (0.5 + 0.3 * b) + a * 40.0) - 0.15 * fall, 1.0 - 2.0 * fall);
-    float turn = time * (0.6 + 0.6 * b) + a * 30.0;
-    d = vec2(d.x * cos(turn) + d.y * sin(turn), d.y * cos(turn) - d.x * sin(turn));
-    // Tumbling, it shows its face and then its edge
-    d.y /= 0.35 + 0.5 * abs(sin(turn * 1.3 + b * 9.0));
-    float petal = 1.0 - smoothstep(0.6, 1.35, length(d) / (0.012 + 0.006 * b));
-    petal *= smoothstep(0.0, 0.12, fall) * (1.0 - smoothstep(0.80, 0.92, fall)) * smoothstep(0.5, 1.0, visit);
-    col = mix(col, mix(vec3(0.90, 0.46, 0.10), vec3(1.0, 0.72, 0.28), b), petal * 0.9);
+    float light = smoothstep(0.0, 0.12, fall) * (1.0 - smoothstep(0.80, 0.92, fall)) * smoothstep(0.5, 1.0, visit);
+    col = petal(col, d, 0.021 + 0.009 * b, 1.0 / (moon.z * size.y), time * (0.6 + 0.6 * b) + a * 30.0, b, 0.95 * light, 0.0);
   }
   return col;
 }
@@ -334,12 +346,14 @@ vec3 moonOver(vec3 col, vec2 p) {
   float off = max(beyond + 0.04, 0.0);
   vec3 bloom = vec3(0.80, 0.87, 1.0) * 0.13 * exp(-off * 2.6)
     + vec3(0.50, 0.64, 0.92) * 0.070 * exp(-off * 0.70);
-  bloom *= mix(vec3(1.0), vec3(1.25, 0.95, 0.60), visit) * window * (0.70 + 0.60 * cloud + 0.35 * wisp);
+  bloom *= mix(vec3(1.0), vec3(1.25, 0.95, 0.60), max(visit, 0.7 * warmth)) * (1.0 + 0.9 * warmth) * window * (0.70 + 0.60 * cloud + 0.35 * wisp);
   col = 1.0 - (1.0 - col) * (1.0 - bloom);
   float rim = 1.0 / (moon.z * size.y);
   if (r > 1.0 + rim) return col;
   // The disc fills 0.965 of its picture. The bias keeps it crisp at this small size
   vec3 face = texture2D(moonFace, q * 0.965 * 0.5 + 0.5, -0.6).rgb;
+  // Under the pointer it takes on a little of the gold that is to come
+  face *= mix(vec3(1.0), vec3(1.10, 0.99, 0.77), warmth);
   if (visit > 0.0) {
     // The hem and ribbons stir. They come into view from the rabbit's side to hers
     float hem = smoothstep(0.25, -0.65, q.y);
@@ -579,6 +593,23 @@ void main() {
   lying *= (0.10 + 0.90 * smoothstep(0.32, 0.68, drift)) * (1.0 - 0.72 * land);
   col = mix(col, vec3(0.150, 0.180, 0.222) * NIGHT * (0.70 + 0.6 * afterglow(vec2(p.x, 0.1))), lying * 0.52);
   if (touched.x > 0.0) for (int i = 0; i < ${MAX_RELEASED}; i++) col = lantern(col, p, released[i], float(i) + 40.0);
+  if (stray.w > 0.0) {
+    float lies = settled.x;
+    vec2 d = p - stray.xy;
+    // Its image in the water rises to meet it
+    vec2 m = vec2(d.x + 0.0016 * sin(p.y * 900.0 + time * 3.0), 2.0 * settled.y - p.y - stray.y);
+    if (p.y < 0.0 && dot(m, m) < 0.0002)
+      col = petal(col, m, 0.0068, 3.0 / size.y, stray.z, 0.4, 0.26 * stray.w * (1.0 - lies), 0.0);
+    // Afloat it is seen from the side, rocks a little, and shades the water under it
+    d.y += lies * 0.0007 * sin(time * 1.7 + d.x * 160.0);
+    d.y /= mix(1.0, 0.36, lies);
+    vec2 under = (d + vec2(0.0, 0.0040)) / 0.0085;
+    col *= 1.0 - 0.40 * lies * stray.w * exp(-dot(under, under));
+    if (dot(d, d) < 0.0002) {
+      vec3 lit = petal(col, d, 0.0068, 1.0 / size.y, stray.z, 0.4, 0.88 * stray.w, lies);
+      col = mix(lit, mix(col, lit, 0.80) * vec3(0.90, 0.92, 1.0), lies);
+    }
+  }
   // Grain hides banding in the dark gradients
   col += (hash(gl_FragCoord.xy + fract(time) * 61.0) - 0.5) * 0.014;
   gl_FragColor = vec4(col, 1.0);
@@ -779,20 +810,18 @@ const NEAR_MOON_PICTURE = "/images/moon-near.webp";
 const GUESTS_PICTURE = "/images/moon-guests.webp";
 /** Seconds they stay before the moon goes back by itself. */
 const VISIT = 14;
+/**
+ * Until someone has touched the moon, a petal falls from it now and then and settles
+ * on the water. It is the only hint, so it must not become a shower.
+ */
+const STRAY = { first: 5, every: 20, fall: 11, rest: 5 };
 /** A pagoda and a pavilion on the far shore. */
 const TOWERS = true;
 
-/**
- * Over the valley, right of the middle, and clear of the lanterns' lanes. At the
- * closing lake it is the same moon, a little higher, so that it clears the words.
- */
-const moonAt = (
-  halfWidth: number,
-  sky: number,
-  closing: boolean
-): [number, number, number] => [
+/** Over the valley, right of the middle, and clear of the lanterns' lanes. */
+const moonAt = (halfWidth: number, sky: number): [number, number, number] => [
   Math.min(0.17, Math.max(0, halfWidth * 0.32 - 0.066)),
-  sky * (closing ? 0.79 : 0.7),
+  sky * 0.7,
   Math.min(0.022, 0.0155 + halfWidth * 0.0095),
 ];
 
@@ -820,11 +849,23 @@ interface Released {
   hung: number | null;
   x: number;
   speed: number;
+  /** Its height a moment ago, which tells how fast it rises. */
+  height: number | null;
   /** How far below the far shore it was put on the water. */
   from: number;
   seed: number;
+  /** Let go by the lake and not by a visitor. */
+  own?: boolean;
 }
 const RELEASED_LIFE = 100;
+/**
+ * Now and then the lake lets one go itself, from the near water, on the left and on the
+ * right in turn. It gives the water depth and shows visitors that they can do it too.
+ * Seconds between two; the first is on its way when the page opens. None on a phone,
+ * where it has no room beside the name.
+ */
+const NEAR_EVERY = { tablet: 60, desktop: 44 };
+const NEAR_BEFORE = 17;
 
 export function NightLake({
   shore,
@@ -901,6 +942,9 @@ export function NightLake({
     const uRings = at("rings");
     const uTouched = at("touched");
     const uVisit = at("visit");
+    const uWarmth = at("warmth");
+    const uStray = at("stray");
+    const uSettled = at("settled");
     // Only a scene that follows other content has to fade into it at the top
     gl.uniform1f(at("ceiling"), headlineRef ? 0.5 : 0.95);
     gl.uniform4f(uBox, 0, 0, 0, 0);
@@ -962,6 +1006,12 @@ export function NightLake({
     let moonNear = 0;
     let guests = 0;
     let visitLeft = 0;
+    let moonFound = false;
+    let overMoon = false;
+    let warmth = 0;
+    let strays = 0;
+    let strayBorn = STRAY.first;
+    let strayLanded = false;
     /** Where the moon is drawn now: x, y, radius. */
     let moonNow = [0, 0, 0];
 
@@ -1044,11 +1094,21 @@ export function NightLake({
         if (moonNow[2] > 0 && moonNear === 0) part(moonNow[0], moonNow[1], moonNow[2]);
         for (const [tx, ty, tall] of landmarks) part(tx, ty, tall);
         const breeze = (chance(one.seed + 5) - 0.5) * 0.006;
-        let wanted = Math.max(-0.045, Math.min(0.045, push * 0.08)) + breeze;
-        // The closing words and links stand in the middle: it is carried past them
+        // A lantern goes up, not along: the wind leans its path, a little more to part
+        // two of them. Near the water it hardly rises yet, and would slide off sideways
+        const rising =
+          still || one.height === null ? 0 : Math.max(0, (y - one.height) / dt);
+        one.height = y;
+        const lean = (wanted: number, most: number) =>
+          Math.max(-most, Math.min(most, wanted));
+        let wanted = lean(push * 0.08, still ? 0.045 : 0.004 + 1.5 * rising) + breeze;
+        // The closing words and links stand in the middle: it leans away from them, and
+        // passes behind them if it was let go right below
         const words = headlineRef ? 0 : (width < 640 ? 125 : 270) / height + 0.7 * z;
         const inside = words - Math.abs(x);
-        if (inside > 0) wanted += (x < 0 ? -1 : 1) * Math.min(0.045, 0.012 + inside);
+        if (inside > 0)
+          wanted +=
+            (x < 0 ? -1 : 1) * lean(0.012 + inside, still ? 0.045 : 0.3 * rising);
         one.speed += (wanted - one.speed) * Math.min(1, dt * 1.6);
         one.x += one.speed * dt;
       });
@@ -1064,12 +1124,14 @@ export function NightLake({
         visitLeft -= dt;
         if (visitLeft <= 0) moonWanted = false;
       }
+      warmth = Math.max(0, Math.min(1, warmth + (overMoon ? dt / 0.35 : -dt / 0.6)));
     };
 
     const placeMoon = () => {
       const halfWidth = width / height / 2;
-      const [x, y, rest] = moonAt(halfWidth, 1 - waterline, !headlineRef);
-      const radius = MOON ? rest : 0;
+      const [x, y, rest] = moonAt(halfWidth, 1 - waterline);
+      // The closing lake has none: its words stand in the middle of the sky
+      const radius = MOON && headlineRef ? rest : 0;
       const closer = ease(0, 1, moonNear);
       // It fits between the menu and the name
       const menu = 1 - waterline - 52 / height;
@@ -1079,6 +1141,47 @@ export function NightLake({
       moonNow = [x, y - down * closer, radius && radius * Math.pow(large / radius, closer)];
       gl.uniform4f(uMoon, moonNow[0], moonNow[1], moonNow[2], radius * (1 + 0.5 * closer));
       gl.uniform1f(uVisit, guests);
+      gl.uniform1f(uWarmth, ease(0, 1, warmth) * (1 - closer));
+    };
+
+    const placeStray = () => {
+      const age = clock - strayBorn;
+      if (still || !moonNow[2] || age < 0) {
+        gl.uniform4f(uStray, 0, 0, 0, 0);
+        return;
+      }
+      const halfWidth = width / height / 2;
+      const [x, y, radius] = moonAt(halfWidth, 1 - waterline);
+      const t = Math.min(1, age / STRAY.fall);
+      const aside = (chance(strays + 3) - 0.5) * Math.min(0.3, halfWidth * 0.7);
+      const depth = waterline * (0.16 + 0.16 * chance(strays + 11));
+      // It hangs back at first, sinks from side to side, and touches down gently
+      const last = Math.max(0, (t - 0.8) / 0.2);
+      const way = (t - 0.07 * last * last) / 0.93;
+      const sunk = ((way * way) / (way + 0.12)) * 1.12;
+      const from = y - radius * 0.3;
+      // Afloat, it is carried on a little, turning slower and slower
+      const carried = 1 - Math.exp(-Math.max(0, age - STRAY.fall) / 1.8);
+      const px =
+        x +
+        aside * sunk +
+        Math.sin(t * 13) * 0.016 * Math.min(1, t * 5) * (1 - 0.6 * t) +
+        Math.sign(aside) * 0.012 * carried;
+      const py = from - (from + depth) * sunk;
+      const turn = 2 + strays + 9 * (t - Math.pow(t, 4) / 5) + 0.5 * carried;
+      const light =
+        ease(0, 1.2, age) * (1 - ease(STRAY.fall + 1.6, STRAY.fall + STRAY.rest, age));
+      gl.uniform4f(uStray, px, py, turn, light);
+      gl.uniform2f(uSettled, ease(STRAY.fall - 0.7, STRAY.fall + 0.25, age), -depth);
+      if (t === 1 && !strayLanded) {
+        strayLanded = true;
+        ring(px, -py, 0.5);
+      }
+      if (age > STRAY.fall + STRAY.rest) {
+        strays++;
+        strayLanded = false;
+        strayBorn = moonFound ? Infinity : strayBorn + STRAY.every;
+      }
     };
 
     const paint = () => {
@@ -1135,6 +1238,7 @@ export function NightLake({
       });
       positions.fill(0, i * 4);
       placeReleased();
+      placeStray();
       ringsAt.fill(0);
       drops.forEach(({ x, depth, born, strength }, n) =>
         ringsAt.set([x, depth, clock - born, strength], n * 4)
@@ -1157,6 +1261,7 @@ export function NightLake({
         last = now;
         while (drops.length && clock - drops[0].born > 4.5) drops.shift();
         advance(dt);
+        releaseNear();
         paint();
       }
       rafId = requestAnimationFrame(loop);
@@ -1244,7 +1349,7 @@ export function NightLake({
         };
         picture.src = source;
       });
-    if (MOON) show(MOON_PICTURE, gl.TEXTURE1).then(wake, () => {});
+    if (MOON && headlineRef) show(MOON_PICTURE, gl.TEXTURE1).then(wake, () => {});
 
     let nearMoon: Promise<void> | null = null;
     let failedAt = -Infinity;
@@ -1266,6 +1371,11 @@ export function NightLake({
     let goodbye: ReturnType<typeof setTimeout> | undefined;
     const lookAtMoon = (wanted: boolean) => {
       moonWanted = wanted && moonReady;
+      if (moonWanted) {
+        moonFound = true;
+        // One that is already falling may finish
+        if (clock < strayBorn) strayBorn = Infinity;
+      }
       visitLeft = VISIT;
       clearTimeout(goodbye);
       if (still) {
@@ -1303,7 +1413,7 @@ export function NightLake({
       const oldest = (some: Released[]) =>
         some.reduce((a, b) => (b.seed < a.seed ? b : a));
       const all = slots.filter((one) => one !== null);
-      const up = all.filter((one) => one.leaving === null);
+      const up = all.filter((one) => one.leaving === null && !one.own);
       if (up.length >= (width < 640 ? 4 : 6)) {
         const first = oldest(up);
         if (still) slots[slots.indexOf(first)] = null;
@@ -1319,6 +1429,7 @@ export function NightLake({
         hung: still ? RELEASED_LIFE * (0.2 + 0.3 * chance(seed + 1)) : null,
         x,
         speed: 0,
+        height: null,
         from: depth,
         seed,
       };
@@ -1331,6 +1442,34 @@ export function NightLake({
         }
       }
       wake();
+    };
+    let nearNext = -NEAR_BEFORE;
+    let nearCount = 0;
+    const releaseNear = () => {
+      if (still || !headlineRef || width < 640 || clock < nearNext) return;
+      const tablet = width < 1200;
+      const n = nearCount++;
+      const side = n % 2 ? 1 : -1;
+      const halfWidth = width / height / 2;
+      const room = Math.max(0, halfWidth - nameHalf);
+      // Beside the name, short of the towers: from there they would push it about, on
+      // a tablet as far as the edge
+      const aside = 0.14 * chance(n + 100);
+      const slot = slots.indexOf(null);
+      // With every place taken by visitors, this one is left out
+      if (slot >= 0)
+        slots[slot] = {
+          born: nearNext,
+          leaving: null,
+          hung: null,
+          x: side * (tablet ? halfWidth * (0.46 + aside) : nameHalf + room * (0.08 + aside)),
+          speed: 0,
+          height: null,
+          from: waterline * (0.42 + 0.16 * chance(n + 105)),
+          seed: 100 + n,
+          own: true,
+        };
+      nearNext += tablet ? NEAR_EVERY.tablet : NEAR_EVERY.desktop;
     };
     /** For the button: to one side of the words and then the other, in a free place. */
     let presses = 0;
@@ -1363,8 +1502,7 @@ export function NightLake({
         depth: -y,
         onWater: !link && y < -0.012,
         onMoon:
-          // Over the closing words it has no room to come closer
-          Boolean(headlineRef) && !link && moonNow[2] > 0 && Math.hypot(x - moonNow[0], y - moonNow[1]) < reach,
+          !link && moonNow[2] > 0 && Math.hypot(x - moonNow[0], y - moonNow[1]) < reach,
       };
     };
     const onClick = (event: MouseEvent) => {
@@ -1383,10 +1521,20 @@ export function NightLake({
       const words = (event.target as Element | null)?.closest("p, h1, a, button");
       if (event.detail > 1 && !words) event.preventDefault();
     };
+    const hoverMoon = (over: boolean) => {
+      if (over === overMoon) return;
+      overMoon = over;
+      if (!still) return;
+      warmth = over ? 1 : 0;
+      wake();
+    };
+    const onPointerLeave = () => hoverMoon(false);
     let trail = { x: 0, depth: 0, clock: -1 };
     const onPointerMove = (event: PointerEvent) => {
       const spot = spotOf(event);
       host.style.cursor = spot.onMoon || spot.onWater ? "pointer" : "";
+      // A finger does not hover, and would leave the moon lit
+      hoverMoon(spot.onMoon && event.pointerType !== "touch");
       if (spot.onMoon && performance.now() - failedAt > 10000) fetchNearMoon();
       if (!spot.onWater) return;
       // The hand trails in the water: a small ring for every stretch it covers
@@ -1399,6 +1547,7 @@ export function NightLake({
     host.addEventListener("click", onClick);
     host.addEventListener("mousedown", onMouseDown);
     host.addEventListener("pointermove", onPointerMove, { passive: true });
+    host.addEventListener("pointerleave", onPointerLeave);
     onReady?.(releaseAside);
 
     const measure = () => {
@@ -1479,6 +1628,7 @@ export function NightLake({
       host.removeEventListener("click", onClick);
       host.removeEventListener("mousedown", onMouseDown);
       host.removeEventListener("pointermove", onPointerMove);
+      host.removeEventListener("pointerleave", onPointerLeave);
       host.style.cursor = "";
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();

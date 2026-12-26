@@ -18,6 +18,8 @@ export interface Project {
   /** window: one whole screenshot centred on the stage. popovers: all shots side by side. full: edge to edge. */
   layout: "window" | "popovers" | "full";
   stage: string;
+  /** The app's colour, as a faint light around its stage. */
+  glow: string;
   shots: Shot[];
 }
 
@@ -33,6 +35,7 @@ export const PROJECTS: Project[] = [
     links: [{ label: "View on GitHub", href: "https://github.com/kding60/kibako" }],
     layout: "window",
     stage: "bg-[radial-gradient(120%_90%_at_50%_0%,#2e251c_0%,#1c1813_55%,#13110e_100%)]",
+    glow: "rgba(150, 104, 58, 0.15)",
     shots: [
       {
         id: "recipes",
@@ -82,6 +85,7 @@ export const PROJECTS: Project[] = [
     ],
     layout: "popovers",
     stage: "bg-[radial-gradient(110%_100%_at_50%_0%,#2a2640_0%,#1a1829_55%,#11101a_100%)]",
+    glow: "rgba(104, 88, 190, 0.17)",
     shots: [
       {
         id: "overview",
@@ -126,6 +130,7 @@ export const PROJECTS: Project[] = [
     ],
     layout: "window",
     stage: "bg-[radial-gradient(120%_90%_at_50%_0%,#1b2c31_0%,#121d21_55%,#0d1316_100%)]",
+    glow: "rgba(56, 132, 146, 0.15)",
     shots: [
       {
         id: "cockpit",
@@ -170,6 +175,7 @@ export const PROJECTS: Project[] = [
     ],
     layout: "full",
     stage: "bg-[#16301f]",
+    glow: "rgba(70, 150, 88, 0.13)",
     shots: [
       {
         id: "combat",

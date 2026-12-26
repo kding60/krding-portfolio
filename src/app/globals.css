@@ -23,6 +23,41 @@ html {
     background: linear-gradient(#060a13 0%, #10203c 62%, #060a13 100%);
   }
 
+  /* Between the lakes: a few faint stars, and moonlit air now on one side and then
+     on the other. Wide glows must not make the page scroll sideways */
+  .night-air {
+    position: relative;
+    isolation: isolate;
+    overflow-x: clip;
+    background: url("/images/stars.svg") top center;
+  }
+  .moonlit {
+    --beside: 36vw;
+    position: relative;
+  }
+  .moonlit:nth-of-type(even):not(#experience) {
+    --beside: -34vw;
+  }
+  .moonlit::before {
+    --reach: clamp(340px, 62vw, 1000px);
+    content: "";
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+    top: -220px;
+    left: calc(50% + var(--beside) - var(--reach));
+    width: calc(2 * var(--reach));
+    height: 1040px;
+    background: radial-gradient(closest-side, rgb(44 72 128 / 0.3), transparent);
+  }
+  /* The first one starts below the lake, which has its own light */
+  .moonlit:first-child::before {
+    top: 0;
+  }
+  .stage-glow {
+    box-shadow: 0 0 clamp(90px, 16vw, 240px) clamp(10px, 3vw, 50px) var(--glow);
+  }
+
   /* The lake answers a finger drawn across it, and quick taps: up and down still
      scrolls, a second tap does not zoom, and the section does not flash */
   .touchable {

@@ -53,7 +53,8 @@ function ShotTabs({ project, activeIdx, onSelect }: ProjectSectionProps) {
 function PopoverStage({ project, onExpand }: ProjectSectionProps) {
   return (
     <div
-      className={`rounded-stage ${project.stage} flex md:grid md:grid-cols-3 items-start gap-5 lg:gap-8 overflow-x-auto snap-x snap-mandatory px-6 py-10 sm:px-10 lg:px-14 lg:py-16`}
+      style={{ "--glow": project.glow } as React.CSSProperties}
+      className={`rounded-stage stage-glow ${project.stage} flex md:grid md:grid-cols-3 items-start gap-5 lg:gap-8 overflow-x-auto snap-x snap-mandatory px-6 py-10 sm:px-10 lg:px-14 lg:py-16`}
     >
       {project.shots.map((shot, idx) => (
         <figure
@@ -94,7 +95,8 @@ function ShotStage(props: ProjectSectionProps) {
         id={`${project.id}-panel`}
         role="tabpanel"
         aria-labelledby={`${project.id}-tab-${shot.id}`}
-        className={`rounded-stage overflow-hidden ${project.stage} ${
+        style={{ "--glow": project.glow } as React.CSSProperties}
+        className={`rounded-stage stage-glow overflow-hidden ${project.stage} ${
           full ? "aspect-[16/9]" : "aspect-[5/4] sm:aspect-[16/10]"
         }`}
       >
@@ -132,7 +134,7 @@ function ShotStage(props: ProjectSectionProps) {
 export function ProjectSection(props: ProjectSectionProps) {
   const { project } = props;
   return (
-    <article id={project.id} className="scroll-mt-24 pt-24 sm:pt-36">
+    <article id={project.id} className="moonlit scroll-mt-24 pt-24 sm:pt-36">
       <div className="mb-10 sm:mb-14 grid lg:grid-cols-12 gap-x-10 gap-y-5 items-end">
         <h2 className="lg:col-span-6 font-display text-[2.75rem] sm:text-6xl leading-none text-ink">
           {project.name}
