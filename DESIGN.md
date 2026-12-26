@@ -58,7 +58,7 @@ The scene is the one bold element. Nothing else on the page competes with it.
 - **Ink** (`#ebeff7`) and **muted ink** (`#9ba8c0`) carry all text.
 - **Rule** (`#25304a`) and **surface** (`#0e1524`) are for lines and raised areas.
 - **Lantern** (`#e8b777`) is the only warm interface colour. It marks what can be opened or is selected, and keyboard focus.
-- Each project's stage has its own dark tint, taken from that app (`src/lib/projects.ts`).
+- Each project's stage has its own colour (`src/lib/projects.ts`): slate blue for Kibako, indigo for MacPulse, teal for StressAlpha. All are clearly lighter than the page, down to the bottom edge: with darker tints the panels sank into the night, and the dark app windows into the panels (blind reviews). Kibako's own brown looked muddy around its brown window.
 
 ## Typography
 
@@ -98,7 +98,7 @@ The scene is the one bold element. Nothing else on the page competes with it.
 
 ## Between the lakes
 
-- The page between the two lakes is the same night (`.night-air`, `.moonlit` and `.stage-glow` in `src/app/globals.css`): a few very faint stars (`public/images/stars.svg`), wide moonlit air now on the right and then on the left, and each app's own colour as a faint light around its stage (`glow` in `src/lib/projects.ts`). It is noticed only when it is missing.
+- The page between the two lakes is the same night (`.night-air`, `.moonlit` and `.stage-glow` in `src/app/globals.css`): a few very faint stars (`public/images/stars.svg`), wide moonlit air now on the right and then on the left, and each stage's colour as a faint light around it (`glow` in `src/lib/projects.ts`). It is noticed only when it is missing.
 - Nothing moves there, and no lanterns or petals: they would compete with the screenshots.
 
 ## Projects
