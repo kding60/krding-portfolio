@@ -23,7 +23,7 @@ Kevin Ding's personal website. It shows four projects (*Kibako*, *MacPulse*, *St
 
 Each project leads with real screenshots that visitors can switch between and enlarge, and links to the live app or its code. The two web apps in detail:
 1. **StressAlpha**: Equity earnings & scenario stress-testing web app covering 521 stocks (`Next.js`, `React`, `TypeScript`, `Tailwind CSS`, `PostgreSQL`, `Drizzle ORM`) — featuring production screenshots (*Dual-Pane Cockpit*, *521-Stock Screener*, *IC Audit Memo*).
-2. **PokéBastion TD**: Open-map roguelike Pokémon tower defense browser game across a 28×18 grid with 152 playable units (`TypeScript`, `Phaser 3`, `Vite`, `HTML5 Canvas`, `Vitest`, `Playwright`) — featuring production screenshots (*Live Wave Combat*, *Maze & Pathfinding*, *Roguelike Draft*).
+2. **PokéBastion TD**: Open-map roguelike Pokémon tower defense browser game across a 28×18 grid with 68 playable Pokémon (`TypeScript`, `Phaser 3`, `Vite`, `HTML5 Canvas`, `Vitest`, `Playwright`) — featuring production screenshots (*Live Wave Combat*, *Maze & Pathfinding*, *Roguelike Draft*).
 
 ## Operating Context
 

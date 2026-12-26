@@ -167,7 +167,7 @@ export const PROJECTS: Project[] = [
     summary:
       "A roguelike tower defense game in the browser, where the walls you build decide the path enemies take.",
     detail:
-      "Waves reroute live across an open 28×18 grid as you place walls, and a placement that would seal the path is refused. There are 152 playable units with branching evolutions, and you can move them mid-wave. A deterministic simulation keeps it testable.",
+      "Enemies find their own way across an open 28×18 grid. Put a wall in front of them and they walk around it, or break through when the detour is too long. There are 68 playable Pokémon in 30 evolution lines, and you can move them mid-wave. A deterministic simulation keeps it testable.",
     builtWith: "TypeScript, Phaser 3, Vite, HTML5 Canvas, Vitest and Playwright",
     links: [
       { label: "Play in the browser", href: "https://kding60.github.io/pokebastion/" },
