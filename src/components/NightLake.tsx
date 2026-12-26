@@ -624,12 +624,13 @@ void main() {
 `;
 
 /**
- * Lanterns rise in three flights: small far ones, still large enough to read as
- * lanterns, some in the middle, and a few near ones. Those of a flight share one
- * period, so two or three let go close together stay a loose group, with open sky
- * beside it. Every one grows as it rises, because the wind brings it closer. The periods are 2 : 3 : 4, and the lanes and phases were searched over
- * the whole cycle (624 s) so that no lantern meets another or the moon, or on a
- * phone hides the pagoda: search again after changing a size, lane, climb or period.
+ * Lanterns rise in two flights, medium and large ones. There are no small far ones:
+ * they read as dots. Those of a flight share one period, so two let go close together
+ * stay a loose group, with open sky beside it. Every one grows as it rises, because the
+ * wind brings it closer. The periods are 3 : 2, and the lanes and starts were searched
+ * over the whole cycle (312 s) so that no lantern meets another or the moon, or on a
+ * phone hides the pagoda, none hangs half lit at the edge of the name, and the sky never
+ * empties or fills up: search again after changing a size, lane, climb or period.
  * On a wide screen a lane that leans by more than about 0.1 slides sideways faster than
  * it rises, and seems to flee to the edge.
  */
@@ -641,94 +642,64 @@ interface Flight {
   vary: number;
   /** Share of the sky it climbs: a distant lantern stays nearer the horizon. */
   climb: number;
-  /**
-   * Lane at the shore, lane at the top (-1 to 1 across), start in the period. Those
-   * marked "later" are missing when the page opens and join when their turn comes to
-   * leave the shore, so that the sky fills slowly.
-   */
-  paths: [number, number, number, "later"?][];
+  /** Lane at the shore, lane at the top (-1 to 1 across), start in the period. */
+  paths: [number, number, number][];
 }
 
 const FLIGHTS: Flight[] = [
   {
-    period: 208,
-    size: [0.006, 0.01],
-    vary: 0.2,
-    climb: 0.6,
-    paths: [
-      [-0.32, -0.24, 0.421, "later"],
-      [-0.29, -0.2, 0.328],
-      [0.52, 0.58, 0.987],
-      [0.45, 0.54, 0.071, "later"],
-      [-0.93, -0.92, 0.525],
-      [-0.95, -0.95, 0.434, "later"],
-    ],
-  },
-  {
     period: 156,
-    size: [0.009, 0.021],
-    vary: 0.34,
-    climb: 0.88,
+    size: [0.021, 0.029],
+    vary: 0.08,
+    climb: 0.9,
     paths: [
-      [-0.35, -0.33, 0.361],
-      [-0.11, -0.02, 0.373],
-      [-0.08, -0.11, 0.25],
-      [-0.22, -0.1, 0.828],
-      [-0.1, -0.03, 0.8],
-      [0.1, 0.04, 0.611],
-      [-0.34, -0.25, 0.522],
+      [0, -0.04, 0.145],
+      [0.13, 0.09, 0.065],
+      [0.63, 0.63, 0.525],
+      [0.79, 0.76, 0.608],
+      [-0.17, -0.15, 0.401],
+      [-0.1, -0.06, 0.498],
+      [0.04, 0.03, 0.784],
     ],
   },
   {
     period: 104,
-    size: [0.019, 0.047],
-    vary: 0.24,
+    size: [0.025, 0.047],
+    vary: 0.2,
     climb: 1,
     paths: [
-      [0.79, 0.86, 0.864],
-      [0.65, 0.75, 0.772],
-      [-0.85, -0.44, 0.073],
-      [0.4, 0.46, 0.355],
+      [-0.64, -0.54, 0.595],
+      [-0.81, -0.81, 0.499],
+      [-0.27, -0.25, 0.069],
+      [-0.93, -0.93, 0.114],
+      [0.93, 0.91, 0.37],
     ],
   },
 ];
 
-/** Half as many for a tablet, whose narrower sky fills up sooner. */
+/** Fewer for a tablet, whose narrower sky fills up sooner. */
 const TABLET_FLIGHTS: Flight[] = [
   {
-    period: 208,
-    size: [0.006, 0.01],
-    vary: 0.2,
-    climb: 0.6,
-    paths: [
-      [-0.2, -0.17, 0.046, "later"],
-      [-0.28, -0.21, 0.964, "later"],
-      [-0.32, -0.48, 0.497, "later"],
-      [0.4, 0.46, 0.793],
-    ],
-  },
-  {
     period: 156,
-    size: [0.009, 0.021],
-    vary: 0.34,
-    climb: 0.88,
+    size: [0.021, 0.029],
+    vary: 0.08,
+    climb: 0.9,
     paths: [
-      [0.65, 0.85, 0.469],
-      [0.63, 0.72, 0.377],
-      [0.3, 0.35, 0.989],
-      [0.33, 0.5, 0.9],
-      [-0.35, -0.22, 0.523],
+      [-0.63, -0.69, 0.681],
+      [-0.81, -0.86, 0.595],
+      [0.72, 0.68, 0.266],
+      [0.86, 0.86, 0.339],
     ],
   },
   {
     period: 104,
-    size: [0.019, 0.047],
-    vary: 0.24,
+    size: [0.025, 0.047],
+    vary: 0.2,
     climb: 1,
     paths: [
-      [-0.47, -0.37, 0.434],
-      [-0.69, -0.65, 0.331],
-      [0.53, 0.53, 0.089],
+      [-0.21, -0.09, 0.174],
+      [-0.41, -0.46, 0.076],
+      [-0.29, -0.23, 0.754],
     ],
   },
 ];
@@ -736,68 +707,53 @@ const TABLET_FLIGHTS: Flight[] = [
 /** A phone has room for fewer, closer in size, with lanes searched the same way. */
 const PHONE_FLIGHTS: Flight[] = [
   {
-    period: 208,
-    size: [0.0102, 0.0144],
-    vary: 0.1,
-    climb: 0.66,
-    paths: [
-      [0.08, 0.18, 0.352, "later"],
-      [0.62, 0.73, 0.667, "later"],
-    ],
-  },
-  {
     period: 156,
-    size: [0.013, 0.023],
-    vary: 0.1,
-    climb: 0.9,
+    size: [0.024, 0.032],
+    vary: 0.08,
+    climb: 0.92,
     paths: [
-      [-0.53, -0.85, 0.191],
-      [0.47, 0.55, 0.77],
+      [-0.54, -0.72, 0.35],
+      [-0.45, -0.57, 0.017],
+      [0.75, 0.84, 0.686],
     ],
   },
   {
     period: 104,
-    size: [0.026, 0.044],
-    vary: 0.1,
+    size: [0.03, 0.045],
+    vary: 0.08,
     climb: 1,
     paths: [
-      [-0.29, -0.46, 0.336],
-      [0.85, 0.82, 0.883],
-      [0.26, 0.34, 0.242],
+      [-0.1, -0.29, 0.605],
+      [0.38, 0.57, 0.265],
+      [0.45, 0.43, 0.763],
     ],
   },
 ];
 
-/** Beside the closing words on a phone or tablet, lanterns keep to the sides. */
+/**
+ * Beside the closing words on a phone or tablet, lanterns keep to the sides. There is no
+ * room there to pass each other, so all of them rise at one pace.
+ */
 const CLOSING_FLIGHTS: Flight[] = [
   {
-    period: 208,
-    size: [0.0102, 0.0144],
-    vary: 0.1,
-    climb: 0.66,
+    period: 130,
+    size: [0.024, 0.032],
+    vary: 0.08,
+    climb: 0.92,
     paths: [
-      [0.6, 0.6, 0.688],
-      [-0.72, -0.72, 0.197],
+      [0.73, 0.73, 0.42],
+      [-0.86, -0.86, 0.2],
     ],
   },
   {
-    period: 156,
-    size: [0.013, 0.023],
-    vary: 0.1,
-    climb: 0.9,
-    paths: [
-      [0.72, 0.72, 0.26],
-      [-0.6, -0.6, 0.546],
-    ],
-  },
-  {
-    period: 104,
-    size: [0.026, 0.044],
-    vary: 0.1,
+    period: 130,
+    size: [0.03, 0.045],
+    vary: 0.08,
     climb: 1,
     paths: [
-      [0.9, 0.9, 0.24],
-      [-0.89, -0.89, 0.78],
+      [0.85, 0.85, 0.08],
+      [0.83, 0.83, 0.74],
+      [-0.75, -0.75, 0.66],
     ],
   },
 ];
@@ -1099,7 +1055,7 @@ export function NightLake({
         // little of the near water, and all of them would start out small there
         const base = width < 640 ? 0.044 : 0.021;
         const near = (base + 0.075 * one.from) * small * (0.92 + 0.16 * chance(one.seed));
-        const z = near + (0.0115 * small - near) * ease(0, 1, lift);
+        const z = near + ((headlineRef ? 0.022 : 0.028) * small - near) * ease(0, 1, lift);
         const top = sky * (0.6 + 0.27 * chance(one.seed + 7));
         const y = -g + z * 0.93 + lift * top;
         // It passes behind the letters at full strength: dimmed, it is a brown ghost
@@ -1253,13 +1209,13 @@ export function NightLake({
       const phone = width < 640;
       const narrow = headlineRef ? (phone ? PHONE_FLIGHTS : TABLET_FLIGHTS) : CLOSING_FLIGHTS;
       const flights = width < 1200 ? narrow : FLIGHTS;
-      const small = Math.min(1, 0.64 + halfWidth * 0.45);
+      // The closing lake is lower, and its lanterns would come out smaller than the hero's
+      const small = Math.min(1, 0.64 + halfWidth * 0.45) * (headlineRef ? 1 : 1.3);
       let i = 0;
       flights.forEach(({ period, size, vary, climb, paths }, flight) => {
-        paths.forEach(([from, to, start, joins], n) => {
+        paths.forEach(([from, to, start], n) => {
           const seed = flight * 20 + n + 1;
-          const turns = (clock * PACE) / period + start;
-          const rise = turns % 1;
+          const rise = ((clock * PACE) / period + start) % 1;
           const grown = size[0] + (size[1] - size[0]) * Math.pow(rise, 0.75);
           const z = grown * small * (1 - vary + 2 * vary * chance(seed + 40));
           const y = 0.012 + z + rise * ((sky - 0.14) * climb - z);
@@ -1283,7 +1239,6 @@ export function NightLake({
           // The closing words stand in the middle, and lanterns fade beside them
           const words = headlineRef || phone ? 1 : ease(260, 330, Math.abs(x) * height);
           const light =
-            (joins && turns < 1 ? 0 : 1) *
             words *
             ease(0, fade, rise) *
             (1 - ease(0.98 - fade, 0.98, rise)) *
