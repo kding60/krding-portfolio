@@ -104,7 +104,7 @@ The scene is the one bold element. Nothing else on the page competes with it.
 ## Projects
 
 - Each project has a full-width stage. App windows are shown whole and centred, menu bar popovers side by side, and the game edge to edge.
-- Kibako has one screenshot for each of its features, and only one of them is about cooking: with more, it looked like a recipe app.
+- Kibako has one screenshot for each of its features, and only one of them is about cooking: with more, it looked like a recipe app. All of them are the same window (1604×1038, with the sidebar), so that it keeps its size and place from tab to tab.
 - Tabs switch screenshots, and clicking one opens the viewer (arrow keys to move, Escape to close).
 - Screenshots are WebP and load when they come near the screen. The large ones have smaller copies for smaller screens: run `scripts/resize_shots.sh` after replacing one.
 

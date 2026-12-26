@@ -60,7 +60,7 @@ export const PROJECTS: Project[] = [
         alt: "A Kibako page for a friend, with promises, conversations, interests and gift ideas",
         caption: "What you said you'd do, what you talked about, and gift ideas for the next birthday.",
         width: 1604,
-        height: 1395,
+        height: 1038,
       },
       {
         id: "shelf",
@@ -78,7 +78,7 @@ export const PROJECTS: Project[] = [
         alt: "Coding problems in Kibako with difficulty, review dates and stars for how well each is known",
         caption: "Coding problems with review dates and a rating of how well you know each one.",
         width: 1604,
-        height: 885,
+        height: 1038,
       },
       {
         id: "recipes",
