@@ -37,6 +37,7 @@ uniform vec4 stray; // a petal from the moon: x, y, turn, strength
 uniform vec2 settled; // how flat it lies on the water, and where it meets it
 uniform vec4 headlineBox; // left, bottom, width, height
 uniform vec4 moon; // x, y, radius, and the width of its glow; no moon at radius 0
+uniform float moonlight; // 1, or less while the moon fades out and in again
 uniform float span; // draws the valley closer together on a narrow screen
 uniform vec4 pagoda; // x, foot, height, tiers; none at height 0
 uniform vec4 pavilion;
@@ -346,7 +347,7 @@ vec3 moonOver(vec3 col, vec2 p) {
   float off = max(beyond + 0.04, 0.0);
   vec3 bloom = vec3(0.80, 0.87, 1.0) * 0.13 * exp(-off * 2.6)
     + vec3(0.50, 0.64, 0.92) * 0.070 * exp(-off * 0.70);
-  bloom *= mix(vec3(1.0), vec3(1.25, 0.95, 0.60), max(visit, 0.7 * warmth)) * (1.0 + 0.9 * warmth) * window * (0.70 + 0.60 * cloud + 0.35 * wisp);
+  bloom *= mix(vec3(1.0), vec3(1.25, 0.95, 0.60), max(visit, 0.7 * warmth)) * (1.0 + 0.9 * warmth) * window * (0.70 + 0.60 * cloud + 0.35 * wisp) * moonlight;
   col = 1.0 - (1.0 - col) * (1.0 - bloom);
   float rim = 1.0 / (moon.z * size.y);
   if (r > 1.0 + rim) return col;
@@ -366,7 +367,7 @@ vec3 moonOver(vec3 col, vec2 p) {
     face = blossoms(face, q);
   }
   face = mix(face, vec3(0.52, 0.60, 0.74), wisp);
-  return mix(col, face, 1.0 - smoothstep(1.0 - rim, 1.0 + rim, r));
+  return mix(col, face, moonlight * (1.0 - smoothstep(1.0 - rim, 1.0 + rim, r)));
 }
 
 // A few faint stars high up, where the air is clear and the moon does not drown them
@@ -383,7 +384,7 @@ vec3 stars(vec2 p) {
   float wide = max(0.00085, 0.75 / size.y);
   float light = mag * exp(-dot(d, d) / (wide * wide)) * high;
   light *= 0.88 + 0.12 * sin(time * (0.5 + a) + b * 40.0);
-  light *= moon.z > 0.0 ? smoothstep(2.0, 9.0, (length(p - moon.xy) - moon.z) / moon.w + 1.0) : 1.0;
+  light *= moon.z > 0.0 ? mix(1.0, smoothstep(2.0, 9.0, (length(p - moon.xy) - moon.z) / moon.w + 1.0), moonlight) : 1.0;
   light *= 1.0 - 0.75 * smoothstep(0.35, 0.65, fbm(vec2(p.x * span * 1.1 + time * 0.004, p.y * 6.5 - p.x * span * 0.5)));
   return light * mix(vec3(0.72, 0.84, 1.0), vec3(1.0, 0.92, 0.80), step(0.72, b));
 }
@@ -577,7 +578,7 @@ void main() {
     float path = (p.x - moon.x + tilt * 0.10 * reach) / ((0.022 + depth * 0.26) * (1.0 + 1.1 * closer));
     col += vec3(0.42, 0.43, 0.45) * mix(vec3(1.0), HARVEST, visit) * (1.0 + 0.3 * closer) * exp(-path * path)
       * smoothstep(0.02, 0.34, fine + swell * 0.5)
-      * (1.0 - smoothstep(0.10, 0.22, depth)) * step(0.0001, moon.z);
+      * (1.0 - smoothstep(0.10, 0.22, depth)) * step(0.0001, moon.z) * moonlight;
     vec2 h = vec2(p.x + tilt * 0.016 * reach + ring.x * 0.014, depth + tilt * 0.060 * reach + ring.y * 0.030);
     col += vec3(0.78, 0.83, 0.92) * headlineAt(h, 0.5 + depth * 16.0)
       * 0.30 * (1.0 - smoothstep(0.0, min(0.17, headlineBox.w * 0.85), depth));
@@ -617,11 +618,10 @@ void main() {
 `;
 
 /**
- * Lanterns rise in three flights: many small far ones, still
- * large enough to read as lanterns, fewer in the middle, and two to four near ones. The lanterns of a
- * flight share one period, and the larger ones are spaced over it so that low and
- * high are always mixed. Every one grows as it rises, because the wind brings it
- * closer. The periods are 2 : 3 : 4, and the lanes and phases were searched over
+ * Lanterns rise in three flights: small far ones, still large enough to read as
+ * lanterns, some in the middle, and a few near ones. Those of a flight share one
+ * period, so two or three let go close together stay a loose group, with open sky
+ * beside it. Every one grows as it rises, because the wind brings it closer. The periods are 2 : 3 : 4, and the lanes and phases were searched over
  * the whole cycle (624 s) so that no lantern meets another or the moon, or on a
  * phone hides the pagoda: search again after changing a size, lane, climb or period.
  */
@@ -629,61 +629,58 @@ interface Flight {
   period: number;
   /** Half height at the water and at the top, in section heights. */
   size: [number, number];
+  /** How much they differ in size: 0.1 is a tenth larger or smaller. */
+  vary: number;
   /** Share of the sky it climbs: a distant lantern stays nearer the horizon. */
   climb: number;
-  /** Lane at the shore, lane at the top (-1 to 1 across), start in the period. */
-  paths: [number, number, number][];
+  /**
+   * Lane at the shore, lane at the top (-1 to 1 across), start in the period. Those
+   * marked "later" are missing when the page opens and join when their turn comes to
+   * leave the shore, so that the sky fills slowly.
+   */
+  paths: [number, number, number, "later"?][];
 }
 
 const FLIGHTS: Flight[] = [
   {
     period: 208,
     size: [0.006, 0.01],
+    vary: 0.2,
     climb: 0.6,
     paths: [
-      [0.7, 0.77, 0.356],
-      [0.88, 0.95, 0.873],
-      [0.89, 0.95, 0.656],
-      [0.71, 0.78, 0.849],
-      [0.95, 0.95, 0.075],
-      [0.88, 0.95, 0.284],
-      [-0.83, -0.79, 0.012],
-      [-0.77, -0.73, 0.873],
-      [-0.84, -0.8, 0.795],
-      [-0.8, -0.72, 0.421],
-      [-0.38, -0.3, 0.326],
-      [-0.28, -0.23, 0.588],
-      [-0.22, -0.19, 0.959],
-      [0.09, 0.18, 0.116],
-      [0.15, 0.22, 0.484],
-      [0.23, 0.26, 0.814],
-      [0.39, 0.47, 0.911],
+      [-0.32, -0.24, 0.421, "later"],
+      [-0.29, -0.2, 0.328],
+      [0.52, 0.58, 0.987],
+      [0.45, 0.54, 0.071, "later"],
+      [-0.93, -0.92, 0.525],
+      [-0.95, -0.95, 0.434, "later"],
     ],
   },
   {
     period: 156,
     size: [0.009, 0.021],
+    vary: 0.34,
     climb: 0.88,
     paths: [
-      [-0.92, -0.92, 0.151],
-      [-0.48, -0.29, 0.28],
-      [-0.46, -0.26, 0.41],
-      [-0.08, -0.15, 0.516],
-      [0.06, -0.05, 0.697],
-      [0.33, 0.42, 0.768],
-      [0.48, 0.32, 0.936],
-      [0.82, 0.85, 0.049],
+      [-0.35, -0.33, 0.361],
+      [-0.11, -0.02, 0.373],
+      [-0.08, -0.11, 0.25],
+      [-0.22, -0.1, 0.828],
+      [-0.1, -0.03, 0.8],
+      [-0.14, 0.48, 0.611],
+      [-0.34, -0.25, 0.522],
     ],
   },
   {
     period: 104,
     size: [0.019, 0.047],
+    vary: 0.24,
     climb: 1,
     paths: [
-      [0.56, 0.6, 0.337],
-      [-0.63, -0.52, 0.54],
-      [0.58, 0.67, 0.855],
-      [-0.58, -0.65, 0.028],
+      [0.79, 0.86, 0.864],
+      [0.65, 0.75, 0.772],
+      [-0.85, -0.44, 0.073],
+      [0.32, 0.69, 0.355],
     ],
   },
 ];
@@ -693,37 +690,37 @@ const TABLET_FLIGHTS: Flight[] = [
   {
     period: 208,
     size: [0.006, 0.01],
+    vary: 0.2,
     climb: 0.6,
     paths: [
-      [0.69, 0.74, 0.939],
-      [0.94, 0.95, 0.275],
-      [0.72, 0.8, 0.263],
-      [-0.96, -0.93, 0.955],
-      [-0.59, -0.32, 0.323],
-      [-0.32, -0.28, 0.653],
-      [-0.09, -0.05, 0.618],
-      [0.3, 0.33, 0.213],
+      [-0.2, -0.17, 0.046, "later"],
+      [-0.28, -0.21, 0.964, "later"],
+      [-0.32, -0.48, 0.497, "later"],
+      [0.4, 0.46, 0.793],
     ],
   },
   {
     period: 156,
     size: [0.009, 0.021],
+    vary: 0.34,
     climb: 0.88,
     paths: [
-      [-0.83, -0.73, 0.231],
-      [-0.19, -0.13, 0.366],
-      [0.14, -0.05, 0.692],
-      [0.83, 0.91, 0.982],
+      [0.65, 0.85, 0.469],
+      [0.63, 0.72, 0.377],
+      [0.3, 0.35, 0.989],
+      [0.33, 0.5, 0.9],
+      [-0.35, -0.22, 0.523],
     ],
   },
   {
     period: 104,
     size: [0.019, 0.047],
+    vary: 0.24,
     climb: 1,
     paths: [
-      [0.55, 0.61, 0.363],
-      [-0.69, -0.56, 0.594],
-      [0.55, 0.46, 0.924],
+      [-0.47, -0.37, 0.434],
+      [-0.69, -0.65, 0.331],
+      [0.53, 0.53, 0.089],
     ],
   },
 ];
@@ -733,53 +730,52 @@ const PHONE_FLIGHTS: Flight[] = [
   {
     period: 208,
     size: [0.0102, 0.0144],
+    vary: 0.1,
     climb: 0.66,
     paths: [
-      [-0.2, -0.09, 0.231],
-      [-0.01, 0.09, 0.046],
-      [0.08, 0.18, 0.352],
-      [0.15, 0.25, 0.771],
-      [0.34, 0.36, 0.13],
-      [0.62, 0.73, 0.667],
+      [0.08, 0.18, 0.352, "later"],
+      [0.62, 0.73, 0.667, "later"],
     ],
   },
   {
     period: 156,
     size: [0.013, 0.023],
+    vary: 0.1,
     climb: 0.9,
     paths: [
       [-0.53, -0.85, 0.191],
-      [-0.53, -0.86, 0.542],
       [0.47, 0.55, 0.77],
     ],
   },
   {
     period: 104,
     size: [0.026, 0.044],
+    vary: 0.1,
     climb: 1,
     paths: [
       [-0.29, -0.46, 0.336],
       [0.85, 0.82, 0.883],
+      [0.26, 0.34, 0.242],
     ],
   },
 ];
 
-/** Under the closing words on a phone, lanterns keep to the sides. */
-const PHONE_CLOSING_FLIGHTS: Flight[] = [
+/** Beside the closing words on a phone or tablet, lanterns keep to the sides. */
+const CLOSING_FLIGHTS: Flight[] = [
   {
     period: 208,
     size: [0.0102, 0.0144],
+    vary: 0.1,
     climb: 0.66,
     paths: [
       [0.6, 0.6, 0.688],
       [-0.72, -0.72, 0.197],
-      [0.6, 0.6, 0.938],
-      [-0.72, -0.72, 0.644],
     ],
   },
   {
     period: 156,
     size: [0.013, 0.023],
+    vary: 0.1,
     climb: 0.9,
     paths: [
       [0.72, 0.72, 0.26],
@@ -789,6 +785,7 @@ const PHONE_CLOSING_FLIGHTS: Flight[] = [
   {
     period: 104,
     size: [0.026, 0.044],
+    vary: 0.1,
     climb: 1,
     paths: [
       [0.9, 0.9, 0.24],
@@ -845,8 +842,6 @@ interface Released {
   born: number;
   /** Set when it has to go out before its time, to make room. */
   leaving: number | null;
-  /** For reduced motion: the age at which it hangs in the sky. */
-  hung: number | null;
   x: number;
   speed: number;
   /** Its height a moment ago, which tells how fast it rises. */
@@ -934,6 +929,7 @@ export function NightLake({
     const uBox = at("headlineBox");
     const uShore = at("shore");
     const uMoon = at("moon");
+    const uMoonlight = at("moonlight");
     const uSpan = at("span");
     const uPagoda = at("pagoda");
     const uPavilion = at("pavilion");
@@ -976,7 +972,9 @@ export function NightLake({
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.activeTexture(gl.TEXTURE0);
 
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // The lake moves gently enough to go on. Only the moon must not rush at the viewer
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const touchOnly = window.matchMedia("(hover: none)").matches;
     const positions = new Float32Array(MAX_LANTERNS * 4);
     let width = 1;
     let height = 1;
@@ -1008,11 +1006,13 @@ export function NightLake({
     let visitLeft = 0;
     let moonFound = false;
     let overMoon = false;
+    /** Touched, but its pictures are still on their way. */
+    let opening = false;
     let warmth = 0;
     let strays = 0;
     let strayBorn = STRAY.first;
     let strayLanded = false;
-    /** Where the moon is drawn now: x, y, radius. */
+    /** Where the moon is now: x, y, radius. */
     let moonNow = [0, 0, 0];
 
     /** While the moon is near, lanterns pass around it and not over its guests. */
@@ -1041,19 +1041,21 @@ export function NightLake({
       const small = Math.min(1, 0.64 + halfWidth * 0.45);
       slots.forEach((one, i) => {
         if (!one) return releasedAt.fill(0, i * 4, i * 4 + 4);
-        const age = one.hung ?? clock - one.born;
+        const age = clock - one.born;
         const q = Math.max(0, (age - 0.9) / (RELEASED_LIFE - 0.9));
         // It lifts off gently, and slows as it gets far away
         const lift = 1 - Math.pow(1 - Math.min(1, (1.03 * q * q) / (q + 0.03)), 1.25);
         const g = one.from * (1 - ease(0, 0.62, q));
-        // A near one is large, and the wind carries it off over the lake
-        const near = (0.021 + 0.075 * one.from) * small * (0.92 + 0.16 * chance(one.seed));
+        // A near one is large, and the wind carries it off over the lake. A phone shows
+        // little of the near water, and all of them would start out small there
+        const base = width < 640 ? 0.044 : 0.021;
+        const near = (base + 0.075 * one.from) * small * (0.92 + 0.16 * chance(one.seed));
         const z = near + (0.0115 * small - near) * ease(0, 1, lift);
         const top = sky * (0.6 + 0.27 * chance(one.seed + 7));
         const y = -g + z * 0.93 + lift * top;
         // It passes behind the letters at full strength: dimmed, it is a brown ghost
         const light =
-          ease(0, one.hung === null ? 1.1 : 0, one.hung === null ? age : 1) *
+          ease(0, 1.1, age) *
           (1 - ease(RELEASED_LIFE - FADE, RELEASED_LIFE, age)) *
           (one.leaving === null ? 1 : 1 - ease(0, FADE, clock - one.leaving));
         const flicker =
@@ -1072,9 +1074,9 @@ export function NightLake({
     };
 
     /** The wind parts the released from everything else that shines. */
-    const steer = (dt: number, only?: Released) => {
+    const steer = (dt: number) => {
       slots.forEach((one, i) => {
-        if (!one || (only && one !== only)) return;
+        if (!one) return;
         const [x, y, z] = releasedAt.subarray(i * 4, i * 4 + 3);
         let push = 0;
         const part = (ox: number, oy: number, oz: number) => {
@@ -1097,18 +1099,18 @@ export function NightLake({
         // A lantern goes up, not along: the wind leans its path, a little more to part
         // two of them. Near the water it hardly rises yet, and would slide off sideways
         const rising =
-          still || one.height === null ? 0 : Math.max(0, (y - one.height) / dt);
+          one.height === null ? 0 : Math.max(0, (y - one.height) / dt);
         one.height = y;
         const lean = (wanted: number, most: number) =>
           Math.max(-most, Math.min(most, wanted));
-        let wanted = lean(push * 0.08, still ? 0.045 : 0.004 + 1.5 * rising) + breeze;
+        let wanted = lean(push * 0.08, 0.004 + 1.5 * rising) + breeze;
         // The closing words and links stand in the middle: it leans away from them, and
         // passes behind them if it was let go right below
         const words = headlineRef ? 0 : (width < 640 ? 125 : 270) / height + 0.7 * z;
         const inside = words - Math.abs(x);
         if (inside > 0)
           wanted +=
-            (x < 0 ? -1 : 1) * lean(0.012 + inside, still ? 0.045 : 0.3 * rising);
+            (x < 0 ? -1 : 1) * lean(0.012 + inside, 0.3 * rising);
         one.speed += (wanted - one.speed) * Math.min(1, dt * 1.6);
         one.x += one.speed * dt;
       });
@@ -1118,13 +1120,14 @@ export function NightLake({
     const advance = (dt: number) => {
       steer(dt);
       const open = moonWanted && moonReady;
-      moonNear = Math.max(0, Math.min(1, moonNear + (open ? dt / 2.8 : guests < 0.4 ? -dt / 2.4 : 0)));
+      moonNear = Math.max(0, Math.min(1, moonNear + (open ? dt / (calm ? 1.7 : 2.8) : guests < 0.4 ? -dt / 2.4 : 0)));
       guests = Math.max(0, Math.min(1, guests + (open ? (moonNear > 0.72 ? dt / 2.6 : 0) : -dt / 1.1)));
       if (guests === 1) {
         visitLeft -= dt;
         if (visitLeft <= 0) moonWanted = false;
       }
-      warmth = Math.max(0, Math.min(1, warmth + (overMoon ? dt / 0.35 : -dt / 0.6)));
+      const glows = overMoon || opening || (open && guests < 1);
+      warmth = Math.max(0, Math.min(1, warmth + (glows ? dt / 0.35 : -dt / 0.6)));
     };
 
     const placeMoon = () => {
@@ -1139,14 +1142,24 @@ export function NightLake({
       const down = Math.max(0.014, y + large - menu);
       if (moonNear === 0) moonSides.clear();
       moonNow = [x, y - down * closer, radius && radius * Math.pow(large / radius, closer)];
-      gl.uniform4f(uMoon, moonNow[0], moonNow[1], moonNow[2], radius * (1 + 0.5 * closer));
+      // With reduced motion it does not grow: it fades out, and in again at its new size
+      const drawn = calm ? Math.round(moonNear) : closer;
+      gl.uniform4f(
+        uMoon,
+        x,
+        y - down * drawn,
+        radius && radius * Math.pow(large / radius, drawn),
+        radius * (1 + 0.5 * drawn)
+      );
+      gl.uniform1f(uMoonlight, calm ? ease(0, 0.9, Math.abs(1 - 2 * moonNear)) : 1);
       gl.uniform1f(uVisit, guests);
-      gl.uniform1f(uWarmth, ease(0, 1, warmth) * (1 - closer));
+      // Its gold passes into the gold of the visit, without turning white in between
+      gl.uniform1f(uWarmth, ease(0, 1, warmth) * (1 - 0.5 * drawn) * (1 - guests));
     };
 
     const placeStray = () => {
       const age = clock - strayBorn;
-      if (still || !moonNow[2] || age < 0) {
+      if (!moonNow[2] || age < 0) {
         gl.uniform4f(uStray, 0, 0, 0, 0);
         return;
       }
@@ -1189,20 +1202,17 @@ export function NightLake({
       const halfWidth = width / height / 2;
       const sky = 1 - waterline;
       const phone = width < 640;
-      const wide = width < 1200 ? TABLET_FLIGHTS : FLIGHTS;
-      const flights = !phone
-        ? wide
-        : headlineRef
-          ? PHONE_FLIGHTS
-          : PHONE_CLOSING_FLIGHTS;
+      const narrow = headlineRef ? (phone ? PHONE_FLIGHTS : TABLET_FLIGHTS) : CLOSING_FLIGHTS;
+      const flights = width < 1200 ? narrow : FLIGHTS;
       const small = Math.min(1, 0.64 + halfWidth * 0.45);
       let i = 0;
-      flights.forEach(({ period, size, climb, paths }, flight) => {
-        paths.forEach(([from, to, start], n) => {
+      flights.forEach(({ period, size, vary, climb, paths }, flight) => {
+        paths.forEach(([from, to, start, joins], n) => {
           const seed = flight * 20 + n + 1;
-          const rise = ((clock * PACE) / period + start) % 1;
+          const turns = (clock * PACE) / period + start;
+          const rise = turns % 1;
           const grown = size[0] + (size[1] - size[0]) * Math.pow(rise, 0.75);
-          const z = grown * small * (0.9 + 0.2 * chance(seed + 40));
+          const z = grown * small * (1 - vary + 2 * vary * chance(seed + 40));
           const y = 0.012 + z + rise * ((sky - 0.14) * climb - z);
           const lane = from + (to - from) * ease(0.2, 0.95, rise);
           let x =
@@ -1224,6 +1234,7 @@ export function NightLake({
           // The closing words stand in the middle, and lanterns fade beside them
           const words = headlineRef || phone ? 1 : ease(260, 330, Math.abs(x) * height);
           const light =
+            (joins && turns < 1 ? 0 : 1) *
             words *
             ease(0, fade, rise) *
             (1 - ease(0.98 - fade, 0.98, rise)) *
@@ -1267,8 +1278,7 @@ export function NightLake({
       rafId = requestAnimationFrame(loop);
     };
     const wake = () => {
-      if (still) paint();
-      else if (!rafId) rafId = requestAnimationFrame(loop);
+      if (!rafId) rafId = requestAnimationFrame(loop);
     };
     wakeRef.current = wake;
 
@@ -1368,7 +1378,6 @@ export function NightLake({
       );
       return nearMoon;
     };
-    let goodbye: ReturnType<typeof setTimeout> | undefined;
     const lookAtMoon = (wanted: boolean) => {
       moonWanted = wanted && moonReady;
       if (moonWanted) {
@@ -1377,32 +1386,30 @@ export function NightLake({
         if (clock < strayBorn) strayBorn = Infinity;
       }
       visitLeft = VISIT;
-      clearTimeout(goodbye);
-      if (still) {
-        // Without motion nothing counts the seconds down
-        moonNear = guests = moonWanted ? 1 : 0;
-        if (moonWanted) goodbye = setTimeout(() => lookAtMoon(false), VISIT * 1000);
-      }
       wake();
     };
+    // A finger gives no warning before it touches, so there the pictures come early
+    const early =
+      touchOnly && headlineRef ? setTimeout(() => !disposed && fetchNearMoon(), 4000) : undefined;
     const touchMoon = async () => {
       if (moonReady) return lookAtMoon(!moonWanted);
+      // It glows at once, since a finger could not make it glow before
+      opening = true;
       // A second touch while the pictures load still means the same
       await fetchNearMoon();
       // It may have joined a failing load that the pointer had started
       if (!moonReady) await fetchNearMoon();
+      opening = false;
       if (!disposed && !moonWanted) lookAtMoon(true);
     };
 
     const ring = (x: number, depth: number, strength: number) => {
-      if (still) return;
       if (drops.length === MAX_RINGS) drops.shift();
       drops.push({ x, depth, born: clock, strength });
     };
 
     /** One at a time from the same place. */
     const taken = (x: number, depth: number) =>
-      !still &&
       slots.some(
         (one, i) =>
           one &&
@@ -1415,38 +1422,27 @@ export function NightLake({
       const all = slots.filter((one) => one !== null);
       const up = all.filter((one) => one.leaving === null && !one.own);
       if (up.length >= (width < 640 ? 4 : 6)) {
-        const first = oldest(up);
-        if (still) slots[slots.indexOf(first)] = null;
-        else first.leaving = clock;
+        oldest(up).leaving = clock;
       }
       // With no place left, the one that is nearly out makes room at once
       let slot = slots.indexOf(null);
       if (slot < 0) slot = slots.indexOf(oldest(all));
       const seed = 200 + releases++;
-      const one: Released = {
+      slots[slot] = {
         born: clock,
         leaving: null,
-        hung: still ? RELEASED_LIFE * (0.2 + 0.3 * chance(seed + 1)) : null,
         x,
         speed: 0,
         height: null,
         from: depth,
         seed,
       };
-      slots[slot] = one;
-      if (still) {
-        // Without motion it hangs in the sky at once, in a free place
-        for (let n = 0; n < 160; n++) {
-          placeReleased();
-          steer(0.05, one);
-        }
-      }
       wake();
     };
     let nearNext = -NEAR_BEFORE;
     let nearCount = 0;
     const releaseNear = () => {
-      if (still || !headlineRef || width < 640 || clock < nearNext) return;
+      if (!headlineRef || width < 640 || clock < nearNext) return;
       const tablet = width < 1200;
       const n = nearCount++;
       const side = n % 2 ? 1 : -1;
@@ -1461,7 +1457,6 @@ export function NightLake({
         slots[slot] = {
           born: nearNext,
           leaving: null,
-          hung: null,
           x: side * (tablet ? halfWidth * (0.46 + aside) : nameHalf + room * (0.08 + aside)),
           speed: 0,
           height: null,
@@ -1512,7 +1507,8 @@ export function NightLake({
       if (spot.onMoon) touchMoon();
       else if (spot.onWater) {
         const depth = Math.min(spot.depth, waterline * 0.94);
-        ring(spot.x, depth, 1);
+        // On a phone the rings are small, and need more of a push to be seen
+        ring(spot.x, depth, width < 640 ? 1.8 : 1);
         if (!taken(spot.x, depth)) release(spot.x, depth);
       }
     };
@@ -1521,20 +1517,15 @@ export function NightLake({
       const words = (event.target as Element | null)?.closest("p, h1, a, button");
       if (event.detail > 1 && !words) event.preventDefault();
     };
-    const hoverMoon = (over: boolean) => {
-      if (over === overMoon) return;
-      overMoon = over;
-      if (!still) return;
-      warmth = over ? 1 : 0;
-      wake();
+    const onPointerLeave = () => {
+      overMoon = false;
     };
-    const onPointerLeave = () => hoverMoon(false);
     let trail = { x: 0, depth: 0, clock: -1 };
     const onPointerMove = (event: PointerEvent) => {
       const spot = spotOf(event);
       host.style.cursor = spot.onMoon || spot.onWater ? "pointer" : "";
       // A finger does not hover, and would leave the moon lit
-      hoverMoon(spot.onMoon && event.pointerType !== "touch");
+      overMoon = spot.onMoon && event.pointerType !== "touch";
       if (spot.onMoon && performance.now() - failedAt > 10000) fetchNearMoon();
       if (!spot.onWater) return;
       // The hand trails in the water: a small ring for every stretch it covers
@@ -1624,7 +1615,7 @@ export function NightLake({
       disposed = true;
       wakeRef.current = null;
       onReady?.(null);
-      clearTimeout(goodbye);
+      clearTimeout(early);
       host.removeEventListener("click", onClick);
       host.removeEventListener("mousedown", onMouseDown);
       host.removeEventListener("pointermove", onPointerMove);
