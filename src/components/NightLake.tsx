@@ -630,6 +630,8 @@ void main() {
  * beside it. Every one grows as it rises, because the wind brings it closer. The periods are 2 : 3 : 4, and the lanes and phases were searched over
  * the whole cycle (624 s) so that no lantern meets another or the moon, or on a
  * phone hides the pagoda: search again after changing a size, lane, climb or period.
+ * On a wide screen a lane that leans by more than about 0.1 slides sideways faster than
+ * it rises, and seems to flee to the edge.
  */
 interface Flight {
   period: number;
@@ -673,7 +675,7 @@ const FLIGHTS: Flight[] = [
       [-0.08, -0.11, 0.25],
       [-0.22, -0.1, 0.828],
       [-0.1, -0.03, 0.8],
-      [-0.14, 0.48, 0.611],
+      [0.1, 0.04, 0.611],
       [-0.34, -0.25, 0.522],
     ],
   },
@@ -686,7 +688,7 @@ const FLIGHTS: Flight[] = [
       [0.79, 0.86, 0.864],
       [0.65, 0.75, 0.772],
       [-0.85, -0.44, 0.073],
-      [0.32, 0.69, 0.355],
+      [0.4, 0.46, 0.355],
     ],
   },
 ];
