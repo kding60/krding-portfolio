@@ -14,7 +14,7 @@ function ShotTabs({ project, activeIdx, onSelect }: ProjectSectionProps) {
     <div
       role="tablist"
       aria-label={`${name} screenshots`}
-      className="flex gap-6 sm:gap-8 text-[15px]"
+      className="flex flex-wrap sm:shrink-0 gap-x-5 sm:gap-x-8 text-[15px]"
     >
       {shots.map((shot, idx) => {
         const active = idx === activeIdx;

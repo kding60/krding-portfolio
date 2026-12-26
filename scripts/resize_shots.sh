@@ -3,7 +3,7 @@
 # Run it again after replacing one. Needs cwebp (brew install webp).
 set -e
 cd "$(dirname "$0")/../public/images"
-for shot in kibako/recipes kibako/cooking kibako/suggestions \
+for shot in kibako/ai kibako/people kibako/shelf kibako/study kibako/recipes \
   stress-alpha/cockpit-preview stress-alpha/screener-preview stress-alpha/memo-preview \
   pokebastion/combat pokebastion/prep pokebastion/draft; do
   for width in 900 1200; do
