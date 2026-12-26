@@ -22,6 +22,13 @@ html {
   .night-sky {
     background: linear-gradient(#060a13 0%, #10203c 62%, #060a13 100%);
   }
+
+  /* The lake answers a finger drawn across it, and quick taps: up and down still
+     scrolls, a second tap does not zoom, and the section does not flash */
+  .touchable {
+    touch-action: pan-y pinch-zoom;
+    -webkit-tap-highlight-color: transparent;
+  }
 }
 
 /* One arrival: the name rises to the shore, then the introduction */

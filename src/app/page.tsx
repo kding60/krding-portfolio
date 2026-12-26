@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Lightbox } from "@/components/Lightbox";
 import { NightLake } from "@/components/NightLake";
 import { ProjectSection } from "@/components/ProjectSection";
@@ -46,6 +46,13 @@ export default function PortfolioPage() {
   const [shotIdx, setShotIdx] = useState<Record<string, number>>({});
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [pastHero, setPastHero] = useState(false);
+
+  // Comes from the closing lake once it is drawn; without it there is no button
+  const [releaseLantern, setReleaseLantern] = useState<(() => void) | null>(null);
+  const onLakeReady = useCallback(
+    (release: (() => void) | null) => setReleaseLantern(() => release),
+    []
+  );
 
   const nameRef = useRef<HTMLHeadingElement>(null);
 
@@ -126,7 +133,7 @@ export default function PortfolioPage() {
         {/* The name stands on the shore; the lake holds its reflection */}
         <section
           id="top"
-          className="relative h-[100svh] min-h-[560px] max-h-[1200px] overflow-hidden night-sky"
+          className="relative h-[100svh] min-h-[560px] max-h-[1200px] overflow-hidden night-sky touchable"
         >
           <NightLake
             shore={HERO_LAKE}
@@ -267,8 +274,12 @@ export default function PortfolioPage() {
       </main>
 
       {/* The page ends back at the lake */}
-      <footer className="relative h-[70svh] min-h-[460px] max-h-[820px] overflow-hidden night-sky">
-        <NightLake shore={CLOSING_LAKE} paused={Boolean(expanded)} />
+      <footer className="relative h-[70svh] min-h-[460px] max-h-[820px] overflow-hidden night-sky touchable">
+        <NightLake
+          shore={CLOSING_LAKE}
+          paused={Boolean(expanded)}
+          onReady={onLakeReady}
+        />
         <div className="absolute inset-x-0 top-[24%] px-6 text-center">
           <p className="font-display text-4xl sm:text-6xl leading-tight text-ink">
             Come say hello
@@ -291,6 +302,15 @@ export default function PortfolioPage() {
               GitHub
             </a>
           </p>
+          {releaseLantern && (
+            <button
+              type="button"
+              onClick={releaseLantern}
+              className="mt-7 rounded-full border border-ink/35 px-5 py-2 text-ink hover:border-lantern hover:text-lantern transition-colors"
+            >
+              Release a lantern
+            </button>
+          )}
         </div>
       </footer>
 

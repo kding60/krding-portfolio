@@ -3,6 +3,9 @@
 import React, { useEffect, useRef } from "react";
 
 const MAX_LANTERNS = 32;
+/** Lanterns that visitors have let go, and rings on the water. */
+const MAX_RELEASED = 8;
+const MAX_RINGS = 12;
 
 const VERTEX = `
 attribute vec2 corner;
@@ -21,10 +24,16 @@ uniform vec2 size;
 uniform float shore;
 uniform float time;
 uniform vec4 lanterns[${MAX_LANTERNS}]; // x, y, half height, brightness
+uniform vec4 released[${MAX_RELEASED}]; // the same, for those let go by a visitor
+uniform float afloat[${MAX_RELEASED}]; // how far this side of the far shore each one is
+uniform vec4 rings[${MAX_RINGS}]; // x, depth, age, strength
+uniform vec2 touched; // whether there are any released lanterns, any rings
 uniform sampler2D headline;
 uniform sampler2D moonFace;
+uniform sampler2D moonGuests; // painted on the face of the moon
+uniform float visit; // how far the guests have come into view
 uniform vec4 headlineBox; // left, bottom, width, height
-uniform vec3 moon; // x, y, radius; no moon at radius 0
+uniform vec4 moon; // x, y, radius, and the width of its glow; no moon at radius 0
 uniform float span; // draws the valley closer together on a narrow screen
 uniform vec4 pagoda; // x, foot, height, tiers; none at height 0
 uniform vec4 pavilion;
@@ -33,6 +42,7 @@ uniform float ceiling; // how far the sky darkens into the page above
 const vec3 GROUND = vec3(0.024, 0.039, 0.075);
 // Tints everything but the lanterns and the name: a little less red, more blue
 const vec3 NIGHT = vec3(0.77, 0.94, 1.24);
+const vec3 HARVEST = vec3(1.0, 0.89, 0.69); // the moon while it has guests
 
 float hash1(float n) {
   n = fract(n * 0.1031);
@@ -287,29 +297,60 @@ vec3 farScene(vec2 p, vec2 spot, float soft) {
   return mix(col, rock, inside) * NIGHT;
 }
 
+// Osmanthus blossoms let go by the tree on the moon
+vec3 blossoms(vec3 col, vec2 q) {
+  for (int i = 0; i < 9; i++) {
+    float a = hash1(float(i) * 3.0 + 5.0), b = hash1(float(i) * 7.0 + 9.0);
+    float fall = fract(b + time * (0.030 + 0.016 * a));
+    vec2 d = q - vec2(1.7 * (a - 0.5) + 0.10 * sin(time * (0.5 + 0.3 * b) + a * 40.0) - 0.15 * fall, 1.0 - 2.0 * fall);
+    float turn = time * (0.6 + 0.6 * b) + a * 30.0;
+    d = vec2(d.x * cos(turn) + d.y * sin(turn), d.y * cos(turn) - d.x * sin(turn));
+    // Tumbling, it shows its face and then its edge
+    d.y /= 0.35 + 0.5 * abs(sin(turn * 1.3 + b * 9.0));
+    float petal = 1.0 - smoothstep(0.6, 1.35, length(d) / (0.012 + 0.006 * b));
+    petal *= smoothstep(0.0, 0.12, fall) * (1.0 - smoothstep(0.80, 0.92, fall)) * smoothstep(0.5, 1.0, visit);
+    col = mix(col, mix(vec3(0.90, 0.46, 0.10), vec3(1.0, 0.72, 0.28), b), petal * 0.9);
+  }
+  return col;
+}
+
 // A full moon from a photograph, with a thin glow and a wisp of cloud across it
 vec3 moonOver(vec3 col, vec2 p) {
   vec2 q = (p - moon.xy) / max(moon.z, 0.0001);
   float r = length(q);
-  if (moon.z <= 0.0 || r > 12.0) return col;
-  float window = 1.0 - r / 12.0;
+  // The glow keeps its width when the moon comes closer
+  float beyond = (r - 1.0) * moon.z / max(moon.w, 0.0001);
+  if (moon.z <= 0.0 || beyond > 11.0) return col;
+  float window = 1.0 - max(beyond + 1.0, 0.0) / 12.0;
   window *= window;
 
-  float drift = fbm(vec2(q.x * 0.20 - q.y * 0.10 - time * 0.012, q.y * 0.85 + 3.0));
+  vec2 air = (p - moon.xy) / moon.w;
+  float drift = fbm(vec2(air.x * 0.20 - air.y * 0.10 - time * 0.012, air.y * 0.85 + 3.0));
   float cloud = smoothstep(0.34, 0.72, drift);
   float across = (q.y + 0.30 - 0.22 * q.x + (drift - 0.5) * 2.2) / 0.50;
   float wisp = 0.16 * exp(-across * across) + 0.06 * cloud;
 
   // Light hugging the rim, then the wide glow, both caught by the cloud
-  float off = max(r - 0.96, 0.0);
+  float off = max(beyond + 0.04, 0.0);
   vec3 bloom = vec3(0.80, 0.87, 1.0) * 0.13 * exp(-off * 2.6)
     + vec3(0.50, 0.64, 0.92) * 0.070 * exp(-off * 0.70);
-  bloom *= window * (0.70 + 0.60 * cloud + 0.35 * wisp);
+  bloom *= mix(vec3(1.0), vec3(1.25, 0.95, 0.60), visit) * window * (0.70 + 0.60 * cloud + 0.35 * wisp);
   col = 1.0 - (1.0 - col) * (1.0 - bloom);
   float rim = 1.0 / (moon.z * size.y);
   if (r > 1.0 + rim) return col;
   // The disc fills 0.965 of its picture. The bias keeps it crisp at this small size
   vec3 face = texture2D(moonFace, q * 0.965 * 0.5 + 0.5, -0.6).rgb;
+  if (visit > 0.0) {
+    // The hem and ribbons stir. They come into view from the rabbit's side to hers
+    float hem = smoothstep(0.25, -0.65, q.y);
+    vec2 at = q + hem * vec2(0.010 * sin(time * 0.9 + q.y * 5.0 + q.x * 2.0), 0.006 * sin(time * 0.7 + q.x * 6.0));
+    vec4 guests = texture2D(moonGuests, at * 0.965 * 0.5 + 0.5, -0.5);
+    guests *= smoothstep(0.0, 1.0, visit * 2.5 - (q.x * 0.5 + 0.5) - 0.5 * noise(q * 3.5 + 5.0));
+    // The moon turns to the gold of old silk, so that pale robes stand out on it
+    face *= mix(vec3(1.0), HARVEST * 0.92, smoothstep(0.0, 0.6, visit));
+    face = face * (1.0 - guests.a) + guests.rgb;
+    face = blossoms(face, q);
+  }
   face = mix(face, vec3(0.52, 0.60, 0.74), wisp);
   return mix(col, face, 1.0 - smoothstep(1.0 - rim, 1.0 + rim, r));
 }
@@ -328,112 +369,145 @@ vec3 stars(vec2 p) {
   float wide = max(0.00085, 0.75 / size.y);
   float light = mag * exp(-dot(d, d) / (wide * wide)) * high;
   light *= 0.88 + 0.12 * sin(time * (0.5 + a) + b * 40.0);
-  light *= moon.z > 0.0 ? smoothstep(2.0, 9.0, length(p - moon.xy) / moon.z) : 1.0;
+  light *= moon.z > 0.0 ? smoothstep(2.0, 9.0, (length(p - moon.xy) - moon.z) / moon.w + 1.0) : 1.0;
   light *= 1.0 - 0.75 * smoothstep(0.35, 0.65, fbm(vec2(p.x * span * 1.1 + time * 0.004, p.y * 6.5 - p.x * span * 0.5)));
   return light * mix(vec3(0.72, 0.84, 1.0), vec3(1.0, 0.92, 0.80), step(0.72, b));
 }
 
 // Sky lanterns: thin paper lit from inside by a small flame
-vec3 lanternLight(vec3 col, vec2 p) {
-  for (int i = 0; i < ${MAX_LANTERNS}; i++) {
-    vec4 l = lanterns[i];
-    vec2 q = (p - l.xy) / l.z;
-    float r = dot(q, q);
-    if (l.w <= 0.0 || r > 60.0) continue;
-    // Glow in the damp air
-    col += l.w * l.w * vec3(1.0, 0.50, 0.21) * (0.036 * exp(-r * 0.085) + 0.20 * exp(-r * 0.70));
-    if (r > 2.2) continue;
+vec3 lantern(vec3 col, vec2 p, vec4 l, float id) {
+  vec2 q = (p - l.xy) / l.z;
+  float r = dot(q, q);
+  if (l.w <= 0.0 || r > 60.0) return col;
+  // Glow in the damp air
+  col += l.w * l.w * vec3(1.0, 0.50, 0.21) * (0.036 * exp(-r * 0.085) + 0.20 * exp(-r * 0.70));
+  if (r > 2.2) return col;
 
-    // No two are alike: lean, girth, taper and warmth
-    float a = hash1(float(i) * 3.0 + 1.0), b = hash1(float(i) * 5.0 + 2.0);
-    float c = hash1(float(i) * 7.0 + 4.0);
-    float lean = (a - 0.5) * 0.18 + 0.06 * sin(time * 0.21 + a * 40.0);
-    q = vec2(q.x + q.y * lean, (q.y - q.x * lean) * (1.05 + 0.12 * c));
-    float near = smoothstep(0.012, 0.030, l.z);
-    float edge = 0.014 + 1.0 / (l.z * size.y);
+  // No two are alike: lean, girth, taper and warmth
+  float a = hash1(id * 3.0 + 1.0), b = hash1(id * 5.0 + 2.0);
+  float c = hash1(id * 7.0 + 4.0);
+  float lean = (a - 0.5) * 0.18 + 0.06 * sin(time * 0.21 + a * 40.0);
+  q = vec2(q.x + q.y * lean, (q.y - q.x * lean) * (1.05 + 0.12 * c));
+  float near = smoothstep(0.012, 0.030, l.z);
+  float edge = 0.014 + 1.0 / (l.z * size.y);
 
-    // A soft paper box of four panels, turned a little away from the viewer:
-    // fold is where the corner nearest to us stands between the two sides
-    float yaw = (0.14 + 0.50 * fract(a * 7.3)) * (mod(float(i), 2.0) < 0.5 ? -1.0 : 1.0) + 0.05 * sin(time * 0.11 + b * 30.0);
-    float across = abs(cos(yaw)) + abs(sin(yaw));
-    float fold = sign(yaw) * (abs(cos(yaw)) - abs(sin(yaw))) / across;
-    float up = clamp((q.y + 1.0) * 0.5, 0.0, 1.0);
-    float half_ = (0.44 + 0.175 * across) * (0.96 + 0.08 * b);
-    // Sides a little full with warm air, and round shoulders, no two crowns quite alike
-    float below = 1.0 - min(up / 0.80, 1.0);
-    half_ *= 1.0 - (0.27 - 0.06 * c) * pow(below, 1.45);
-    float bend = 0.50 + 0.08 * b;
-    float corner = max(up - bend, 0.0) / (1.01 - bend);
-    half_ *= pow(max(0.02, 1.0 - corner * corner * corner), 0.47);
-    half_ += near * 0.014 * sin(q.y * 6.5 + a * 30.0) * (1.0 - up);
-    float u = clamp(q.x / max(half_, 0.05), -1.0, 1.0);
-    // Seen from below: the hem is highest at the near corner, the far rim lowest
-    // at the far one, and the opening lies between them
-    float hem = -0.93 + 0.075 * (1.0 - abs(u - fold) / (1.0 + sign(u - fold) * -fold));
-    float mouth = -0.93 - 0.075 * (1.0 - abs(u + fold) / (1.0 + sign(u + fold) * fold));
-    float body = (1.0 - smoothstep(half_ - edge, half_ + edge, abs(q.x)))
-      * (1.0 - smoothstep(0.955 - edge, 0.955 + edge, q.y + (0.20 + 0.14 * a) * q.x * q.x + (c - 0.5) * 0.12 * q.x))
-      * smoothstep(mouth - edge, mouth + edge, q.y);
-    if (body <= 0.0) continue;
+  // A soft paper box of four panels, turned a little away from the viewer:
+  // fold is where the corner nearest to us stands between the two sides
+  float yaw = (0.14 + 0.50 * fract(a * 7.3)) * (mod(id, 2.0) < 0.5 ? -1.0 : 1.0) + 0.05 * sin(time * 0.11 + b * 30.0);
+  float across = abs(cos(yaw)) + abs(sin(yaw));
+  float fold = sign(yaw) * (abs(cos(yaw)) - abs(sin(yaw))) / across;
+  float up = clamp((q.y + 1.0) * 0.5, 0.0, 1.0);
+  float half_ = (0.44 + 0.175 * across) * (0.96 + 0.08 * b);
+  // Sides a little full with warm air, and round shoulders, no two crowns quite alike
+  float below = 1.0 - min(up / 0.80, 1.0);
+  half_ *= 1.0 - (0.27 - 0.06 * c) * pow(below, 1.45);
+  float bend = 0.50 + 0.08 * b;
+  float corner = max(up - bend, 0.0) / (1.01 - bend);
+  half_ *= pow(max(0.02, 1.0 - corner * corner * corner), 0.47);
+  half_ += near * 0.014 * sin(q.y * 6.5 + a * 30.0) * (1.0 - up);
+  float u = clamp(q.x / max(half_, 0.05), -1.0, 1.0);
+  // Seen from below: the hem is highest at the near corner, the far rim lowest
+  // at the far one, and the opening lies between them
+  float hem = -0.93 + 0.075 * (1.0 - abs(u - fold) / (1.0 + sign(u - fold) * -fold));
+  float mouth = -0.93 - 0.075 * (1.0 - abs(u + fold) / (1.0 + sign(u + fold) * fold));
+  float body = (1.0 - smoothstep(half_ - edge, half_ + edge, abs(q.x)))
+    * (1.0 - smoothstep(0.955 - edge, 0.955 + edge, q.y + (0.20 + 0.14 * a) * q.x * q.x + (c - 0.5) * 0.12 * q.x))
+    * smoothstep(mouth - edge, mouth + edge, q.y);
+  if (body <= 0.0) return col;
 
-    // Each panel is lit by itself: brightest in its middle, the turned one dimmer
-    float right = smoothstep(fold - 0.05, fold + 0.05, u), second = step(fold, u);
-    float panel = mix((u - (fold - 1.0) * 0.5) / ((fold + 1.0) * 0.5),
-                      (u - (fold + 1.0) * 0.5) / ((1.0 - fold) * 0.5), second);
-    float turned = fold > 0.0 ? right : 1.0 - right;
-    // Light falls off from the flame to the crown and round the sides
-    float rise = q.y + 0.86;
-    float lit = exp(-(u * u * 0.42 + rise * rise * 0.36));
-    lit *= (1.04 - 0.16 * panel * panel) * (1.0 - 0.15 * turned);
-    if (near > 0.0) {
-      // Creases in the thin paper, and the fold where two panels meet
-      float turn = panel * 0.5 + second * 3.0 + a * 40.0;
-      float crease = noise(vec2(turn * 5.0, q.y * 1.5 + a * 20.0)) - 0.5;
-      float fine = noise(vec2(turn * 11.0 - q.y * 2.0, q.y * 4.0 + b * 30.0)) - 0.5;
-      lit *= 1.0 + near * (0.22 * crease + 0.12 * fine) * smoothstep(0.0, 0.12, abs(u - fold));
-      float ridge = (u - fold) / 0.045;
-      lit *= 1.0 - near * 0.13 * exp(-ridge * ridge);
-    }
-    // Going out, it loses the pale heart first and turns orange, then red
-    float alive = min(l.w, 1.0);
-    lit *= mix(0.30, 1.0, alive);
-    // As a camera sees it: the paper near the flame burns out to a pale yellow,
-    // and only the crown and the sides keep their orange
-    vec3 deep = mix(vec3(0.46, 0.130, 0.028), vec3(0.50, 0.170, 0.045), b);
-    vec3 warm = mix(vec3(0.98, 0.50, 0.15), vec3(1.0, 0.58, 0.23), b);
-    vec3 paper = mix(deep, warm, smoothstep(0.08, 0.58, lit));
-    paper = mix(paper, vec3(1.0, 0.89, 0.64), smoothstep(0.50, 0.90, lit));
-    paper *= 1.0 - 0.22 * u * u * u * u;
-    // Under the rim one looks in at the flame itself
-    vec2 f = vec2(q.x + lean * 0.4, q.y + 0.84);
-    float flame = exp(-(f.x * f.x * 60.0 + f.y * f.y * (f.y > 0.0 ? 22.0 : 90.0)));
-    vec2 at = (q.yy - vec2(hem, mouth + 0.018)) / vec2(0.024, 0.020);
-    vec2 line = exp(-at * at);
-    float inside = 1.0 - smoothstep(-0.03, 0.02, q.y - hem);
-    paper = mix(paper, vec3(1.0, 0.72, 0.38) * (1.02 - 0.45 * u * u), near * 0.85 * inside * alive);
-    paper *= 1.0 - near * (0.40 * line.x + 0.42 * line.y);
-    paper += vec3(0.55, 0.62, 0.55) * flame * alive * alive;
-    paper *= vec3(1.0, mix(0.45, 1.0, alive), mix(0.20, 1.0, alive)) * (0.5 + 0.5 * alive) * (0.8 + 0.2 * l.w);
-    col = mix(col, paper, body * smoothstep(0.0, 0.90, alive));
+  // Each panel is lit by itself: brightest in its middle, the turned one dimmer
+  float right = smoothstep(fold - 0.05, fold + 0.05, u), second = step(fold, u);
+  float panel = mix((u - (fold - 1.0) * 0.5) / ((fold + 1.0) * 0.5),
+                    (u - (fold + 1.0) * 0.5) / ((1.0 - fold) * 0.5), second);
+  float turned = fold > 0.0 ? right : 1.0 - right;
+  // Light falls off from the flame to the crown and round the sides
+  float rise = q.y + 0.86;
+  float lit = exp(-(u * u * 0.42 + rise * rise * 0.36));
+  lit *= (1.04 - 0.16 * panel * panel) * (1.0 - 0.15 * turned);
+  if (near > 0.0) {
+    // Creases in the thin paper, and the fold where two panels meet
+    float turn = panel * 0.5 + second * 3.0 + a * 40.0;
+    float crease = noise(vec2(turn * 5.0, q.y * 1.5 + a * 20.0)) - 0.5;
+    float fine = noise(vec2(turn * 11.0 - q.y * 2.0, q.y * 4.0 + b * 30.0)) - 0.5;
+    lit *= 1.0 + near * (0.22 * crease + 0.12 * fine) * smoothstep(0.0, 0.12, abs(u - fold));
+    float ridge = (u - fold) / 0.045;
+    lit *= 1.0 - near * 0.13 * exp(-ridge * ridge);
   }
+  // Going out, it loses the pale heart first and turns orange, then red
+  float alive = min(l.w, 1.0);
+  lit *= mix(0.30, 1.0, alive);
+  // As a camera sees it: the paper near the flame burns out to a pale yellow,
+  // and only the crown and the sides keep their orange
+  vec3 deep = mix(vec3(0.46, 0.130, 0.028), vec3(0.50, 0.170, 0.045), b);
+  vec3 warm = mix(vec3(0.98, 0.50, 0.15), vec3(1.0, 0.58, 0.23), b);
+  vec3 paper = mix(deep, warm, smoothstep(0.08, 0.58, lit));
+  paper = mix(paper, vec3(1.0, 0.89, 0.64), smoothstep(0.50, 0.90, lit));
+  paper *= 1.0 - 0.22 * u * u * u * u;
+  // Under the rim one looks in at the flame itself
+  vec2 f = vec2(q.x + lean * 0.4, q.y + 0.84);
+  float flame = exp(-(f.x * f.x * 60.0 + f.y * f.y * (f.y > 0.0 ? 22.0 : 90.0)));
+  vec2 at = (q.yy - vec2(hem, mouth + 0.018)) / vec2(0.024, 0.020);
+  vec2 line = exp(-at * at);
+  float inside = 1.0 - smoothstep(-0.03, 0.02, q.y - hem);
+  paper = mix(paper, vec3(1.0, 0.72, 0.38) * (1.02 - 0.45 * u * u), near * 0.85 * inside * alive);
+  paper *= 1.0 - near * (0.40 * line.x + 0.42 * line.y);
+  paper += vec3(0.55, 0.62, 0.55) * flame * alive * alive;
+  paper *= vec3(1.0, mix(0.45, 1.0, alive), mix(0.20, 1.0, alive)) * (0.5 + 0.5 * alive) * (0.8 + 0.2 * l.w);
+  col = mix(col, paper, body * smoothstep(0.0, 0.90, alive));
   return col;
 }
 
-// On water a light becomes a column, broken where the surface tilts away
+vec3 lanternLight(vec3 col, vec2 p) {
+  for (int i = 0; i < ${MAX_LANTERNS}; i++) col = lantern(col, p, lanterns[i], float(i));
+  return col;
+}
+
+// On water a light becomes a column, broken where the surface tilts away. deep is
+// how far below the far shore its middle lies: as far as the lantern is above
+vec3 lanternColumn(vec2 p, float depth, float tilt, vec4 l, float deep) {
+  float wide = l.z * 0.55 + 0.0015 + depth * 0.018;
+  float dx = (p.x - l.x + tilt * (0.006 + depth * 0.09)) / wide;
+  dx *= dx;
+  if (l.w <= 0.0 || dx > 9.0) return vec3(0.0);
+  // Ripples stretch it, a little more on the side towards the viewer
+  float tall = 0.006 + l.z * 0.75 + deep * 0.11;
+  float dy = (depth - deep) / (depth > deep ? tall * 1.25 : tall);
+  return vec3(1.0, 0.56, 0.20) * l.w * exp(-dx - dy * dy) * l.z / wide;
+}
+
 vec3 lanternColumns(vec2 p, float depth, float tilt, float glint) {
   vec3 col = vec3(0.0);
-  for (int i = 0; i < ${MAX_LANTERNS}; i++) {
-    vec4 l = lanterns[i];
-    float wide = l.z * 0.55 + 0.0015 + depth * 0.018;
-    float dx = (p.x - l.x + tilt * (0.006 + depth * 0.09)) / wide;
-    dx *= dx;
-    if (l.w <= 0.0 || dx > 9.0) continue;
-    // Ripples stretch it, a little more on the side towards the viewer
-    float tall = 0.006 + l.z * 0.75 + l.y * 0.11;
-    float dy = (depth - l.y) / (depth > l.y ? tall * 1.25 : tall);
-    col += vec3(1.0, 0.56, 0.20) * l.w * exp(-dx - dy * dy) * l.z / wide;
+  for (int i = 0; i < ${MAX_LANTERNS}; i++)
+    col += lanternColumn(p, depth, tilt, lanterns[i], lanterns[i].y);
+  col *= 1.0 - 0.85 * smoothstep(0.12, 0.27, depth);
+  // One let go nearby is mirrored nearby, and only on this side of itself
+  if (touched.x > 0.0) for (int i = 0; i < ${MAX_RELEASED}; i++) {
+    float g = afloat[i];
+    col += lanternColumn(p, depth, tilt, released[i], released[i].y + 2.0 * g)
+      * smoothstep(g - 0.004, g + 0.004, depth)
+      * (1.0 - 0.85 * smoothstep(0.12, 0.27, depth - g));
   }
-  return col * (0.10 + 0.75 * glint) * (1.0 - 0.85 * smoothstep(0.12, 0.27, depth));
+  return col * (0.10 + 0.75 * glint);
+}
+
+// Rings that spread where the water was touched: how the surface leans, across and
+// towards the viewer. They are round on the lake, so the eye sees them flattened
+vec2 ringsAt(float x, float depth) {
+  vec2 lean = vec2(0.0);
+  float away = 1.0 / (depth + 0.03);
+  for (int i = 0; i < ${MAX_RINGS}; i++) {
+    vec4 d = rings[i];
+    if (d.w <= 0.0) continue;
+    float there = 1.0 / (d.y + 0.03);
+    // Far ones are drawn larger than life, or they would be too fine to see
+    vec2 q = vec2(x * away - d.x * there, 1.1 * (there - away)) / pow(there / 3.0, 0.75);
+    float r = length(q), front = 0.05 + 0.40 * pow(d.z, 0.85);
+    float behind = front - r;
+    if (behind < -0.05 || behind > 0.75) continue;
+    float wave = sin(behind * 52.0) * smoothstep(-0.03, 0.04, behind) * exp(-max(behind, 0.0) * 5.5);
+    lean += q / max(r, 0.02) * wave * d.w * exp(-d.z * 0.95) / (0.6 + front);
+  }
+  return 1.7 * lean * smoothstep(0.004, 0.05, depth);
 }
 
 float headlineAt(vec2 p, float blur) {
@@ -473,24 +547,30 @@ void main() {
     float wind = smoothstep(0.35, 0.72, noise(vec2(p.x * 1.6 + time * 0.012, away * 0.30)));
     float tilt = swell * 0.55 + fine * (0.25 + 0.75 * wind);
     float reach = smoothstep(0.0, 0.16, depth);
+    vec2 ring = touched.y > 0.0 ? ringsAt(p.x, depth) : vec2(0.0);
 
-    vec2 m = vec2(p.x + tilt * 0.030 * reach, max(depth - bay + tilt * 0.115 * reach, 0.0));
+    vec2 m = vec2(p.x + tilt * 0.030 * reach + ring.x * 0.020, max(depth - bay + tilt * 0.115 * reach + ring.y * 0.050, 0.0));
     float mirror = mix(0.86, 0.50, smoothstep(0.0, 0.30, depth));
     float sway = (swell * 0.55 + fine * 0.30) * reach;
-    vec2 calm = vec2(p.x + sway * 0.022, max(depth - footing + sway * 0.045, 0.0));
+    vec2 calm = vec2(p.x + sway * 0.022 + ring.x * 0.012, max(depth - footing + sway * 0.045 + ring.y * 0.025, 0.0));
     col = farScene(m, calm, 1.2 / size.y + depth * 0.05) * mirror;
     col += vec3(0.060, 0.074, 0.094) * NIGHT * tilt * (0.3 + reach) * (0.4 + afterglow(vec2(p.x, 0.1)));
-    col += lanternColumns(p, depth, tilt,
-      smoothstep(-0.04, 0.32, fine + swell * 0.35));
+    col += lanternColumns(vec2(p.x + ring.x * 0.030, p.y), depth, tilt,
+      smoothstep(-0.04, 0.32, fine + swell * 0.35 + ring.y * 0.5));
     // The moon's path: glitter that widens and breaks towards the viewer
-    float path = (p.x - moon.x + tilt * 0.10 * reach) / (0.022 + depth * 0.26);
-    col += vec3(0.42, 0.43, 0.45) * exp(-path * path)
+    // A closer moon lays down a wider one
+    float closer = clamp((moon.z / max(moon.w, 0.0001) - 1.0) / 3.0, 0.0, 1.0);
+    float path = (p.x - moon.x + tilt * 0.10 * reach) / ((0.022 + depth * 0.26) * (1.0 + 1.1 * closer));
+    col += vec3(0.42, 0.43, 0.45) * mix(vec3(1.0), HARVEST, visit) * (1.0 + 0.3 * closer) * exp(-path * path)
       * smoothstep(0.02, 0.34, fine + swell * 0.5)
       * (1.0 - smoothstep(0.10, 0.22, depth)) * step(0.0001, moon.z);
-    vec2 h = vec2(p.x + tilt * 0.016 * reach, depth + tilt * 0.060 * reach);
+    vec2 h = vec2(p.x + tilt * 0.016 * reach + ring.x * 0.014, depth + tilt * 0.060 * reach + ring.y * 0.030);
     col += vec3(0.78, 0.83, 0.92) * headlineAt(h, 0.5 + depth * 16.0)
       * 0.30 * (1.0 - smoothstep(0.0, min(0.17, headlineBox.w * 0.85), depth));
-    col = mix(col, GROUND, smoothstep(shore * 0.35, shore * 0.98, depth));
+    // Their near slopes catch the sky, and the hollows between them are dark
+    vec3 sheen = vec3(0.115, 0.140, 0.175) * NIGHT * ring.y;
+    col += sheen * 0.5;
+    col = max(mix(col, GROUND, smoothstep(shore * 0.35, shore * 0.98, depth)) + sheen * 0.5, 0.0);
   }
   // Mist drifts over the far water in banks. It climbs the shore softly and thins
   // out along the woods, so it never draws a line from side to side
@@ -498,6 +578,7 @@ void main() {
   float lying = exp(-(p.y > 0.0 ? p.y * 30.0 : -p.y * 75.0));
   lying *= (0.10 + 0.90 * smoothstep(0.32, 0.68, drift)) * (1.0 - 0.72 * land);
   col = mix(col, vec3(0.150, 0.180, 0.222) * NIGHT * (0.70 + 0.6 * afterglow(vec2(p.x, 0.1))), lying * 0.52);
+  if (touched.x > 0.0) for (int i = 0; i < ${MAX_RELEASED}; i++) col = lantern(col, p, released[i], float(i) + 40.0);
   // Grain hides banding in the dark gradients
   col += (hash(gl_FragCoord.xy + fract(time) * 61.0) - 0.5) * 0.014;
   gl_FragColor = vec4(col, 1.0);
@@ -689,13 +770,29 @@ const PHONE_CLOSING_FLIGHTS: Flight[] = [
 const MOON = true;
 /** The near side, made from the moon map in NASA's CGI Moon Kit (svs.gsfc.nasa.gov/4720). */
 const MOON_PICTURE = "/images/moon.webp";
+/**
+ * Touch the moon and it comes closer, with Chang'e and the Jade Rabbit on it. Their
+ * picture was made with Gemini and cut out for this page. The near moon is the same
+ * map as the small one. Neither is loaded before it is needed.
+ */
+const NEAR_MOON_PICTURE = "/images/moon-near.webp";
+const GUESTS_PICTURE = "/images/moon-guests.webp";
+/** Seconds they stay before the moon goes back by itself. */
+const VISIT = 14;
 /** A pagoda and a pavilion on the far shore. */
 const TOWERS = true;
 
-/** Over the valley, right of the middle, and clear of the lanterns' lanes. */
-const moonAt = (halfWidth: number, sky: number): [number, number, number] => [
+/**
+ * Over the valley, right of the middle, and clear of the lanterns' lanes. At the
+ * closing lake it is the same moon, a little higher, so that it clears the words.
+ */
+const moonAt = (
+  halfWidth: number,
+  sky: number,
+  closing: boolean
+): [number, number, number] => [
   Math.min(0.17, Math.max(0, halfWidth * 0.32 - 0.066)),
-  sky * 0.7,
+  sky * (closing ? 0.79 : 0.7),
   Math.min(0.022, 0.0155 + halfWidth * 0.0095),
 ];
 
@@ -709,19 +806,39 @@ const chance = (n: number) => {
 };
 
 const FRAME_MS = 1000 / 30;
+/** How fast the flights rise. It speeds up their whole cycle alike, so the search still holds. */
+const PACE = 1.6;
 /** Seconds a lantern takes to light up or go out: longer, and it hangs there as a brown ghost. */
 const FADE = 3;
+
+/** A lantern let go by a visitor. It rises a little faster than a near one of the others. */
+interface Released {
+  born: number;
+  /** Set when it has to go out before its time, to make room. */
+  leaving: number | null;
+  /** For reduced motion: the age at which it hangs in the sky. */
+  hung: number | null;
+  x: number;
+  speed: number;
+  /** How far below the far shore it was put on the water. */
+  from: number;
+  seed: number;
+}
+const RELEASED_LIFE = 100;
 
 export function NightLake({
   shore,
   headlineRef,
   paused = false,
+  onReady,
 }: {
   /** Share of the section's height that is water. */
   shore: number;
   /** The element standing on the shore, mirrored in the water. */
   headlineRef?: React.RefObject<HTMLElement | null>;
   paused?: boolean;
+  /** Hands over a way to let a lantern go without a pointer, once the lake is drawn. */
+  onReady?: (release: (() => void) | null) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pausedRef = useRef(paused);
@@ -779,6 +896,11 @@ export function NightLake({
     const uSpan = at("span");
     const uPagoda = at("pagoda");
     const uPavilion = at("pavilion");
+    const uReleased = at("released");
+    const uAfloat = at("afloat");
+    const uRings = at("rings");
+    const uTouched = at("touched");
+    const uVisit = at("visit");
     // Only a scene that follows other content has to fade into it at the top
     gl.uniform1f(at("ceiling"), headlineRef ? 0.5 : 0.95);
     gl.uniform4f(uBox, 0, 0, 0, 0);
@@ -800,6 +922,14 @@ export function NightLake({
       new Uint8Array([212, 210, 205, 255])
     );
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.uniform1i(at("moonGuests"), 2);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texImage2D(
+      gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE,
+      new Uint8Array(4)
+    );
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.activeTexture(gl.TEXTURE0);
 
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -812,13 +942,147 @@ export function NightLake({
     let nameTop = 0;
     // Where the towers stand and how wide they are to each side
     let towers: { x: number; half: number }[] = [];
+    /** The same towers as x, middle and half height, for the released lanterns. */
+    let landmarks: number[][] = [];
     let rafId = 0;
     let last = 0;
     let clock = 0;
     let onScreen = true;
     let disposed = false;
 
+    // What visitors do: lanterns let go, rings on the water, a closer look at the moon
+    const slots: (Released | null)[] = Array(MAX_RELEASED).fill(null);
+    const releasedAt = new Float32Array(MAX_RELEASED * 4);
+    const afloat = new Float32Array(MAX_RELEASED);
+    const drops: { x: number; depth: number; born: number; strength: number }[] = [];
+    const ringsAt = new Float32Array(MAX_RINGS * 4);
+    let releases = 0;
+    let moonWanted = false;
+    let moonReady = false;
+    let moonNear = 0;
+    let guests = 0;
+    let visitLeft = 0;
+    /** Where the moon is drawn now: x, y, radius. */
+    let moonNow = [0, 0, 0];
+
+    /** While the moon is near, lanterns pass around it and not over its guests. */
+    const moonSides = new Map<number, number>();
+    const aroundMoon = (id: number, x: number, y: number, z: number) => {
+      if (moonNear === 0) return x;
+      const reachY = moonNow[2] + z + 0.006;
+      const dy = y - moonNow[1];
+      if (Math.abs(dy) >= reachY) return x;
+      // Each keeps to the side it was on
+      if (!moonSides.has(id)) moonSides.set(id, x < moonNow[0] ? -1 : 1);
+      const side = moonSides.get(id)!;
+      const gap = Math.sqrt(reachY * reachY - dy * dy);
+      const reach = gap + 0.12;
+      const off = Math.max(0, side * (x - moonNow[0]));
+      if (off >= reach) return x;
+      const edge = width / height / 2 - 0.7 * z;
+      const aside = moonNow[0] + side * (gap + off * (1 - gap / reach));
+      const moved = x + (aside - x) * ease(0, 0.5, moonNear);
+      return Math.max(-edge, Math.min(edge, moved));
+    };
+
+    const placeReleased = () => {
+      const halfWidth = width / height / 2;
+      const sky = 1 - waterline;
+      const small = Math.min(1, 0.64 + halfWidth * 0.45);
+      slots.forEach((one, i) => {
+        if (!one) return releasedAt.fill(0, i * 4, i * 4 + 4);
+        const age = one.hung ?? clock - one.born;
+        const q = Math.max(0, (age - 0.9) / (RELEASED_LIFE - 0.9));
+        // It lifts off gently, and slows as it gets far away
+        const lift = 1 - Math.pow(1 - Math.min(1, (1.03 * q * q) / (q + 0.03)), 1.25);
+        const g = one.from * (1 - ease(0, 0.62, q));
+        // A near one is large, and the wind carries it off over the lake
+        const near = (0.021 + 0.075 * one.from) * small * (0.92 + 0.16 * chance(one.seed));
+        const z = near + (0.0115 * small - near) * ease(0, 1, lift);
+        const top = sky * (0.6 + 0.27 * chance(one.seed + 7));
+        const y = -g + z * 0.93 + lift * top;
+        // It passes behind the letters at full strength: dimmed, it is a brown ghost
+        const light =
+          ease(0, one.hung === null ? 1.1 : 0, one.hung === null ? age : 1) *
+          (1 - ease(RELEASED_LIFE - FADE, RELEASED_LIFE, age)) *
+          (one.leaving === null ? 1 : 1 - ease(0, FADE, clock - one.leaving));
+        const flicker =
+          1 +
+          Math.sin(clock * (1.7 + chance(one.seed + 9)) + one.seed * 7) * 0.05 +
+          Math.sin(clock * (5.1 + chance(one.seed + 3)) + one.seed * 3) * 0.025;
+        // The section may have become narrower
+        const edge = Math.max(0, halfWidth - z * 0.9);
+        one.x = Math.max(-edge, Math.min(edge, one.x));
+        const x = one.x + Math.sin(clock * 0.35 + one.seed * 2.4) * z * 0.12 * Math.min(1, q * 8);
+        releasedAt.set([aroundMoon(one.seed, x, y, z), y, z, light * flicker], i * 4);
+        afloat[i] = g;
+        if (age > RELEASED_LIFE || (one.leaving !== null && clock > one.leaving + FADE))
+          slots[i] = null;
+      });
+    };
+
+    /** The wind parts the released from everything else that shines. */
+    const steer = (dt: number, only?: Released) => {
+      slots.forEach((one, i) => {
+        if (!one || (only && one !== only)) return;
+        const [x, y, z] = releasedAt.subarray(i * 4, i * 4 + 3);
+        let push = 0;
+        const part = (ox: number, oy: number, oz: number) => {
+          const room = 0.85 * (z + oz) + 0.012;
+          const reach = 1.1 * (z + oz) + 0.05;
+          const dx = x - ox;
+          const dy = Math.abs(y - oy);
+          if (dy < reach && Math.abs(dx) < room)
+            push += (dx < 0 ? -1 : 1) * (1 - Math.abs(dx) / room) * (1 - dy / reach);
+        };
+        for (let n = 0; n < MAX_LANTERNS; n++)
+          if (positions[n * 4 + 3] > 0.05)
+            part(positions[n * 4], positions[n * 4 + 1], positions[n * 4 + 2]);
+        for (let n = 0; n < MAX_RELEASED; n++)
+          if (n !== i && slots[n])
+            part(releasedAt[n * 4], releasedAt[n * 4 + 1], releasedAt[n * 4 + 2]);
+        if (moonNow[2] > 0 && moonNear === 0) part(moonNow[0], moonNow[1], moonNow[2]);
+        for (const [tx, ty, tall] of landmarks) part(tx, ty, tall);
+        const breeze = (chance(one.seed + 5) - 0.5) * 0.006;
+        let wanted = Math.max(-0.045, Math.min(0.045, push * 0.08)) + breeze;
+        // The closing words and links stand in the middle: it is carried past them
+        const words = headlineRef ? 0 : (width < 640 ? 125 : 270) / height + 0.7 * z;
+        const inside = words - Math.abs(x);
+        if (inside > 0) wanted += (x < 0 ? -1 : 1) * Math.min(0.045, 0.012 + inside);
+        one.speed += (wanted - one.speed) * Math.min(1, dt * 1.6);
+        one.x += one.speed * dt;
+      });
+    };
+
+    /** Moves everything a visitor has started on by dt seconds. */
+    const advance = (dt: number) => {
+      steer(dt);
+      const open = moonWanted && moonReady;
+      moonNear = Math.max(0, Math.min(1, moonNear + (open ? dt / 2.8 : guests < 0.4 ? -dt / 2.4 : 0)));
+      guests = Math.max(0, Math.min(1, guests + (open ? (moonNear > 0.72 ? dt / 2.6 : 0) : -dt / 1.1)));
+      if (guests === 1) {
+        visitLeft -= dt;
+        if (visitLeft <= 0) moonWanted = false;
+      }
+    };
+
+    const placeMoon = () => {
+      const halfWidth = width / height / 2;
+      const [x, y, rest] = moonAt(halfWidth, 1 - waterline, !headlineRef);
+      const radius = MOON ? rest : 0;
+      const closer = ease(0, 1, moonNear);
+      // It fits between the menu and the name
+      const menu = 1 - waterline - 52 / height;
+      const large = Math.min(0.145, halfWidth * 0.56, (menu - nameTop - 0.02) / 2);
+      const down = Math.max(0.014, y + large - menu);
+      if (moonNear === 0) moonSides.clear();
+      moonNow = [x, y - down * closer, radius && radius * Math.pow(large / radius, closer)];
+      gl.uniform4f(uMoon, moonNow[0], moonNow[1], moonNow[2], radius * (1 + 0.5 * closer));
+      gl.uniform1f(uVisit, guests);
+    };
+
     const paint = () => {
+      placeMoon();
       const halfWidth = width / height / 2;
       const sky = 1 - waterline;
       const phone = width < 640;
@@ -833,13 +1097,13 @@ export function NightLake({
       flights.forEach(({ period, size, climb, paths }, flight) => {
         paths.forEach(([from, to, start], n) => {
           const seed = flight * 20 + n + 1;
-          const rise = (clock / period + start) % 1;
+          const rise = ((clock * PACE) / period + start) % 1;
           const grown = size[0] + (size[1] - size[0]) * Math.pow(rise, 0.75);
           const z = grown * small * (0.9 + 0.2 * chance(seed + 40));
           const y = 0.012 + z + rise * ((sky - 0.14) * climb - z);
           const lane = from + (to - from) * ease(0.2, 0.95, rise);
           let x =
-            lane * halfWidth + Math.sin(clock * 0.13 + seed * 2.4) * z * 0.35;
+            lane * halfWidth + Math.sin(clock * PACE * 0.13 + seed * 2.4) * z * 0.35;
           // In front of a tower a lantern looks stuck to it: the lanes part around
           // one, each lantern keeping to the side it set out on
           for (const tower of towers) {
@@ -849,7 +1113,7 @@ export function NightLake({
             const off = Math.max(0, side * (x - tower.x));
             if (off < reach) x = tower.x + side * (gap + off * (1 - gap / reach));
           }
-          const fade = FADE / period;
+          const fade = (FADE * PACE) / period;
           const climbing = ((sky - 0.14) * climb - z) * fade;
           const behindName =
             1 - ease(0, 0.06, Math.abs(x) - z * 0.6 - nameHalf);
@@ -865,11 +1129,20 @@ export function NightLake({
             1 +
             Math.sin(clock * (1.7 + chance(seed + 9)) + seed * 7) * 0.05 +
             Math.sin(clock * (5.1 + chance(seed + 3)) + seed * 3) * 0.025;
-          positions.set([x, y, z, light * flicker], i * 4);
+          positions.set([aroundMoon(i, x, y, z), y, z, light * flicker], i * 4);
           i++;
         });
       });
       positions.fill(0, i * 4);
+      placeReleased();
+      ringsAt.fill(0);
+      drops.forEach(({ x, depth, born, strength }, n) =>
+        ringsAt.set([x, depth, clock - born, strength], n * 4)
+      );
+      gl.uniform4fv(uReleased, releasedAt);
+      gl.uniform1fv(uAfloat, afloat);
+      gl.uniform4fv(uRings, ringsAt);
+      gl.uniform2f(uTouched, slots.some(Boolean) ? 1 : 0, drops.length);
       gl.uniform1f(uTime, clock);
       gl.uniform4fv(uLanterns, positions);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -879,8 +1152,11 @@ export function NightLake({
       rafId = 0;
       if (disposed || pausedRef.current || !onScreen || document.hidden) return;
       if (now - last >= FRAME_MS - 2) {
-        clock += Math.min(0.1, (now - last) / 1000);
+        const dt = Math.min(0.1, (now - last) / 1000);
+        clock += dt;
         last = now;
+        while (drops.length && clock - drops[0].born > 4.5) drops.shift();
+        advance(dt);
         paint();
       }
       rafId = requestAnimationFrame(loop);
@@ -945,23 +1221,185 @@ export function NightLake({
       waterline = shore + Math.max(0, baseline || 0) / height;
     };
 
-    if (MOON && headlineRef) {
-      const picture = new Image();
-      picture.onload = () => {
-        if (disposed) return;
-        gl.activeTexture(gl.TEXTURE1);
-        gl.texImage2D(
-          gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, picture
-        );
-        gl.generateMipmap(gl.TEXTURE_2D);
-        gl.texParameteri(
-          gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR
-        );
-        gl.activeTexture(gl.TEXTURE0);
-        wake();
+    /** Puts a picture into a texture unit; its sides are powers of two, for mipmaps. */
+    const show = (source: string, unit: number) =>
+      new Promise<void>((resolve, reject) => {
+        const picture = new Image();
+        picture.onerror = reject;
+        picture.onload = () => {
+          if (disposed) return;
+          gl.activeTexture(unit);
+          // Colours next to a clear edge must not bleed into it
+          gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+          gl.texImage2D(
+            gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, picture
+          );
+          gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+          gl.generateMipmap(gl.TEXTURE_2D);
+          gl.texParameteri(
+            gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR
+          );
+          gl.activeTexture(gl.TEXTURE0);
+          resolve();
+        };
+        picture.src = source;
+      });
+    if (MOON) show(MOON_PICTURE, gl.TEXTURE1).then(wake, () => {});
+
+    let nearMoon: Promise<void> | null = null;
+    let failedAt = -Infinity;
+    const fetchNearMoon = () => {
+      nearMoon ??= Promise.all([
+        show(NEAR_MOON_PICTURE, gl.TEXTURE1),
+        show(GUESTS_PICTURE, gl.TEXTURE2),
+      ]).then(
+        () => {
+          moonReady = true;
+        },
+        () => {
+          nearMoon = null;
+          failedAt = performance.now();
+        }
+      );
+      return nearMoon;
+    };
+    let goodbye: ReturnType<typeof setTimeout> | undefined;
+    const lookAtMoon = (wanted: boolean) => {
+      moonWanted = wanted && moonReady;
+      visitLeft = VISIT;
+      clearTimeout(goodbye);
+      if (still) {
+        // Without motion nothing counts the seconds down
+        moonNear = guests = moonWanted ? 1 : 0;
+        if (moonWanted) goodbye = setTimeout(() => lookAtMoon(false), VISIT * 1000);
+      }
+      wake();
+    };
+    const touchMoon = async () => {
+      if (moonReady) return lookAtMoon(!moonWanted);
+      // A second touch while the pictures load still means the same
+      await fetchNearMoon();
+      // It may have joined a failing load that the pointer had started
+      if (!moonReady) await fetchNearMoon();
+      if (!disposed && !moonWanted) lookAtMoon(true);
+    };
+
+    const ring = (x: number, depth: number, strength: number) => {
+      if (still) return;
+      if (drops.length === MAX_RINGS) drops.shift();
+      drops.push({ x, depth, born: clock, strength });
+    };
+
+    /** One at a time from the same place. */
+    const taken = (x: number, depth: number) =>
+      !still &&
+      slots.some(
+        (one, i) =>
+          one &&
+          Math.abs(releasedAt[i * 4] - x) < 1.6 * releasedAt[i * 4 + 2] &&
+          Math.abs(releasedAt[i * 4 + 1] + depth) < 2.6 * releasedAt[i * 4 + 2]
+      );
+    const release = (x: number, depth: number) => {
+      const oldest = (some: Released[]) =>
+        some.reduce((a, b) => (b.seed < a.seed ? b : a));
+      const all = slots.filter((one) => one !== null);
+      const up = all.filter((one) => one.leaving === null);
+      if (up.length >= (width < 640 ? 4 : 6)) {
+        const first = oldest(up);
+        if (still) slots[slots.indexOf(first)] = null;
+        else first.leaving = clock;
+      }
+      // With no place left, the one that is nearly out makes room at once
+      let slot = slots.indexOf(null);
+      if (slot < 0) slot = slots.indexOf(oldest(all));
+      const seed = 200 + releases++;
+      const one: Released = {
+        born: clock,
+        leaving: null,
+        hung: still ? RELEASED_LIFE * (0.2 + 0.3 * chance(seed + 1)) : null,
+        x,
+        speed: 0,
+        from: depth,
+        seed,
       };
-      picture.src = MOON_PICTURE;
-    }
+      slots[slot] = one;
+      if (still) {
+        // Without motion it hangs in the sky at once, in a free place
+        for (let n = 0; n < 160; n++) {
+          placeReleased();
+          steer(0.05, one);
+        }
+      }
+      wake();
+    };
+    /** For the button: to one side of the words and then the other, in a free place. */
+    let presses = 0;
+    const releaseAside = () => {
+      const halfWidth = width / height / 2;
+      let x = 0;
+      let depth = 0;
+      for (let n = 0; n < 12; n++) {
+        const side = (presses + (n >> 2)) % 2 ? 1 : -1;
+        const seed = presses * 13 + n;
+        x = side * halfWidth * (0.48 + 0.4 * chance(seed + 300));
+        depth = waterline * (0.25 + 0.5 * chance(seed + 340));
+        if (!taken(x, depth)) break;
+      }
+      presses++;
+      ring(x, depth, 1);
+      release(x, depth);
+    };
+
+    // The canvas lies under the text, so the section listens in its place
+    const spotOf = (event: MouseEvent) => {
+      const box = host.getBoundingClientRect();
+      const x = (event.clientX - box.left - box.width / 2) / box.height;
+      const y = 1 - (event.clientY - box.top) / box.height - waterline;
+      const target = event.target as Element | null;
+      const link = Boolean(target?.closest("a, button"));
+      const reach = Math.max(moonNow[2] * 1.1, 24 / box.height);
+      return {
+        x,
+        depth: -y,
+        onWater: !link && y < -0.012,
+        onMoon:
+          // Over the closing words it has no room to come closer
+          Boolean(headlineRef) && !link && moonNow[2] > 0 && Math.hypot(x - moonNow[0], y - moonNow[1]) < reach,
+      };
+    };
+    const onClick = (event: MouseEvent) => {
+      // Marking the text is not a touch
+      if (window.getSelection()?.isCollapsed === false) return;
+      const spot = spotOf(event);
+      if (spot.onMoon) touchMoon();
+      else if (spot.onWater) {
+        const depth = Math.min(spot.depth, waterline * 0.94);
+        ring(spot.x, depth, 1);
+        if (!taken(spot.x, depth)) release(spot.x, depth);
+      }
+    };
+    const onMouseDown = (event: MouseEvent) => {
+      // Quick touches of the water would mark the nearest words
+      const words = (event.target as Element | null)?.closest("p, h1, a, button");
+      if (event.detail > 1 && !words) event.preventDefault();
+    };
+    let trail = { x: 0, depth: 0, clock: -1 };
+    const onPointerMove = (event: PointerEvent) => {
+      const spot = spotOf(event);
+      host.style.cursor = spot.onMoon || spot.onWater ? "pointer" : "";
+      if (spot.onMoon && performance.now() - failedAt > 10000) fetchNearMoon();
+      if (!spot.onWater) return;
+      // The hand trails in the water: a small ring for every stretch it covers
+      const moved = Math.hypot(spot.x - trail.x, (spot.depth - trail.depth) * 2.5);
+      const waited = clock - trail.clock;
+      if (moved < 0.07 || waited < 0.16) return;
+      trail = { x: spot.x, depth: spot.depth, clock };
+      ring(spot.x, spot.depth, Math.min(0.75, 0.38 + (moved / Math.max(waited, 0.16)) * 0.2));
+    };
+    host.addEventListener("click", onClick);
+    host.addEventListener("mousedown", onMouseDown);
+    host.addEventListener("pointermove", onPointerMove, { passive: true });
+    onReady?.(releaseAside);
 
     const measure = () => {
       if (disposed) return;
@@ -1012,10 +1450,10 @@ export function NightLake({
               { x: pagoda[0], half: 0.235 * pagoda[2] },
               { x: pavilion[0], half: 0.64 * pavilion[2] },
             ].filter((tower) => tower.half > 0);
+      landmarks = [pagoda, pavilion]
+        .filter(([, , tall]) => tall > 0)
+        .map(([x, foot, tall]) => [x, foot + tall / 2, tall * 0.6]);
       gl.uniform1f(uSpan, Math.max(1, Math.min(2.4, (1.1 * height) / width)));
-      // Under the closing words the sky stays empty
-      const [moonX, moonY, moonR] = moonAt(width / height / 2, 1 - waterline);
-      gl.uniform3f(uMoon, moonX, moonY, MOON && headlineRef ? moonR : 0);
       paint();
       wake();
     };
@@ -1036,13 +1474,19 @@ export function NightLake({
     return () => {
       disposed = true;
       wakeRef.current = null;
+      onReady?.(null);
+      clearTimeout(goodbye);
+      host.removeEventListener("click", onClick);
+      host.removeEventListener("mousedown", onMouseDown);
+      host.removeEventListener("pointermove", onPointerMove);
+      host.style.cursor = "";
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       screenObserver.disconnect();
       document.removeEventListener("visibilitychange", wake);
       document.fonts.removeEventListener("loadingdone", measure);
     };
-  }, [shore, headlineRef]);
+  }, [shore, headlineRef, onReady]);
 
   return (
     <canvas
