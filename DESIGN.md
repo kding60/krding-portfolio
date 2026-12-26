@@ -83,7 +83,9 @@ The scene is the one bold element. Nothing else on the page competes with it.
 - The towers' reflections move less than the hills', or their small windows break into scribbles.
 - The reflection of the name is drawn from the heading's own font, and drawn again when that font changes.
 - It paints at 30 frames a second at most, at no more than 1.5 pixels per CSS pixel, and stops when it is off screen, in a hidden tab or behind the screenshot viewer.
-- Without WebGL a CSS gradient takes its place.
+- Where the browser can, the shader compiles beside the page and not in its way, and the lake fades in when it is ready. The closing lake is prepared only when the visitor comes near it.
+- In the hero a still picture of the empty valley (`public/images/lake-wide.webp`, and `lake-tall.webp` for upright windows) is there first, and the lanterns, moon and towers light up over it. Take it again with `scripts/capture_lake.mjs` when the landscape changes, or the two no longer meet.
+- Without WebGL the still picture stays, and the gradient at the closing lake.
 
 ### What visitors can do with it
 
@@ -103,11 +105,11 @@ The scene is the one bold element. Nothing else on the page competes with it.
 
 - Each project has a full-width stage. App windows are shown whole and centred, menu bar popovers side by side, and the game edge to edge.
 - Tabs switch screenshots, and clicking one opens the viewer (arrow keys to move, Escape to close).
-- Screenshots are WebP and load when they come near the screen.
+- Screenshots are WebP and load when they come near the screen. The large ones have smaller copies for smaller screens: run `scripts/resize_shots.sh` after replacing one.
 
 ## Motion
 
-- On arrival the name fades in, then the introduction. Apart from the scene, everything else moves only in answer to the visitor.
+- On arrival the name fades in, then the introduction, all within a second: slower, and the page seems to load slowly. Apart from the scene, everything else moves only in answer to the visitor.
 - Links to a place on the page glide there (`src/lib/glide.ts`): 0.8 seconds to the projects, about 1.4 to Experience, with a gentle start and a soft landing. The browser's own smooth scrolling made the screenshots flash by. Any wheel, touch or key stops it, and with reduced motion the page jumps at once.
 
 ## Icon and link preview

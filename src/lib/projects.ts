@@ -23,6 +23,13 @@ export interface Project {
   shots: Shot[];
 }
 
+/** Smaller copies for smaller screens, made by scripts/resize_shots.sh. */
+export const smallerShots = ({ src, width }: Shot) =>
+  [900, 1200]
+    .map((w) => `${src.replace(".webp", `-${w}.webp`)} ${w}w`)
+    .concat(`${src} ${width}w`)
+    .join(", ");
+
 export const PROJECTS: Project[] = [
   {
     id: "kibako",

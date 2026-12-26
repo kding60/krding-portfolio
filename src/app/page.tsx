@@ -146,6 +146,17 @@ export default function PortfolioPage() {
           id="top"
           className="relative h-[100svh] min-h-[560px] max-h-[1200px] overflow-hidden night-sky touchable"
         >
+          {/* The empty lake, until the living one is drawn over it. An upright window draws
+              the valley as wide as itself, so there the picture may be stretched */}
+          <picture>
+            <source media="(max-aspect-ratio: 11/10)" srcSet="/images/lake-tall.webp" />
+            <img
+              src="/images/lake-wide.webp"
+              alt=""
+              fetchPriority="high"
+              className="absolute inset-0 w-full h-full pointer-events-none object-cover [@media(max-aspect-ratio:11/10)]:object-fill"
+            />
+          </picture>
           <NightLake
             shore={HERO_LAKE}
             headlineRef={nameRef}

@@ -2,10 +2,12 @@ import type { Metadata, Viewport } from "next";
 import { Cormorant_Garamond, Hanken_Grotesk, Italianno } from "next/font/google";
 import "./globals.css";
 
+// Not on the first screen, so it must not hold up what is
 const display = Cormorant_Garamond({
   subsets: ["latin"],
-  weight: ["300", "400"],
+  weight: "400",
   variable: "--font-display",
+  preload: false,
   display: "swap",
 });
 

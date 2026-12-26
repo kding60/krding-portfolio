@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 const MAX_LANTERNS = 32;
 /** Lanterns that visitors have let go, and rings on the water. */
@@ -545,30 +545,36 @@ void main() {
   // A tower stands upright: its foot follows the bank at its middle only
   float footing = bayAt(p.x < 0.0 ? pagoda.x : pavilion.x);
   float depth = max(-p.y, 0.0);
-  if (p.y >= -bay) {
-    vec2 at = vec2(p.x, p.y + bay);
-    col = farScene(at, vec2(p.x, p.y + footing), 1.0 / size.y);
+  // Air and water share one call of farScene. A compiler copies a function into every
+  // call, and with two the lake took a tenth of a second longer to appear
+  bool air = p.y >= -bay;
+  vec2 at = vec2(p.x, p.y + bay), spot = vec2(p.x, p.y + footing), ring = vec2(0.0);
+  float soft = 1.0 / size.y, swell = 0.0, fine = 0.0, tilt = 0.0, reach = 0.0;
+  if (!air) {
+    // Ripples shrink towards the far shore, as they do with distance
+    float away = 1.0 / (depth + 0.03);
+    vec2 w = vec2(p.x * away * 0.42, away * 1.5);
+    swell = ripple(w * vec2(0.7, 1.0) + vec2(time * 0.03, time * 0.12));
+    fine = ripple(w * vec2(8.0, 5.0) + vec2(-time * 0.06, time * 0.30));
+    // Wind touches the lake in places and leaves the rest a mirror
+    float wind = smoothstep(0.35, 0.72, noise(vec2(p.x * 1.6 + time * 0.012, away * 0.30)));
+    tilt = swell * 0.55 + fine * (0.25 + 0.75 * wind);
+    reach = smoothstep(0.0, 0.16, depth);
+    if (touched.y > 0.0) ring = ringsAt(p.x, depth);
+
+    at = vec2(p.x + tilt * 0.030 * reach + ring.x * 0.020, max(depth - bay + tilt * 0.115 * reach + ring.y * 0.050, 0.0));
+    float sway = (swell * 0.55 + fine * 0.30) * reach;
+    spot = vec2(p.x + sway * 0.022 + ring.x * 0.012, max(depth - footing + sway * 0.045 + ring.y * 0.025, 0.0));
+    soft = 1.2 / size.y + depth * 0.05;
+  }
+  col = farScene(at, spot, soft);
+  if (air) {
     // Overhead the scene meets the page above it
     float roof = smoothstep(0.62 - shore, 1.0 - shore, p.y) * ceiling;
     col = mix(col, GROUND, roof) + stars(p) * (1.0 - roof);
     col = lanternLight(moonOver(col, p), p);
   } else {
-    // Ripples shrink towards the far shore, as they do with distance
-    float away = 1.0 / (depth + 0.03);
-    vec2 w = vec2(p.x * away * 0.42, away * 1.5);
-    float swell = ripple(w * vec2(0.7, 1.0) + vec2(time * 0.03, time * 0.12));
-    float fine = ripple(w * vec2(8.0, 5.0) + vec2(-time * 0.06, time * 0.30));
-    // Wind touches the lake in places and leaves the rest a mirror
-    float wind = smoothstep(0.35, 0.72, noise(vec2(p.x * 1.6 + time * 0.012, away * 0.30)));
-    float tilt = swell * 0.55 + fine * (0.25 + 0.75 * wind);
-    float reach = smoothstep(0.0, 0.16, depth);
-    vec2 ring = touched.y > 0.0 ? ringsAt(p.x, depth) : vec2(0.0);
-
-    vec2 m = vec2(p.x + tilt * 0.030 * reach + ring.x * 0.020, max(depth - bay + tilt * 0.115 * reach + ring.y * 0.050, 0.0));
-    float mirror = mix(0.86, 0.50, smoothstep(0.0, 0.30, depth));
-    float sway = (swell * 0.55 + fine * 0.30) * reach;
-    vec2 calm = vec2(p.x + sway * 0.022 + ring.x * 0.012, max(depth - footing + sway * 0.045 + ring.y * 0.025, 0.0));
-    col = farScene(m, calm, 1.2 / size.y + depth * 0.05) * mirror;
+    col *= mix(0.86, 0.50, smoothstep(0.0, 0.30, depth));
     col += vec3(0.060, 0.074, 0.094) * NIGHT * tilt * (0.3 + reach) * (0.4 + afterglow(vec2(p.x, 0.1)));
     col += lanternColumns(vec2(p.x + ring.x * 0.030, p.y), depth, tilt,
       smoothstep(-0.04, 0.32, fine + swell * 0.35 + ring.y * 0.5));
@@ -879,38 +885,79 @@ export function NightLake({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pausedRef = useRef(paused);
   const wakeRef = useRef<(() => void) | null>(null);
+  const [lake, setLake] = useState<{
+    gl: WebGLRenderingContext;
+    program: WebGLProgram;
+  } | null>(null);
 
   useEffect(() => {
     pausedRef.current = paused;
     if (!paused) wakeRef.current?.();
   }, [paused]);
 
+  // The shader takes a few tenths of a second to compile. Asking for the result at once
+  // would freeze the page for that long, so it compiles beside it and is asked for later
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    let rafId = 0;
+    const prepare = () => {
+      const gl = canvas.getContext("webgl", {
+        alpha: false,
+        antialias: false,
+        depth: false,
+        powerPreference: "low-power",
+      });
+      // Without WebGL the section keeps its plain night gradient
+      if (!gl) return;
+      const parallel = gl.getExtension("KHR_parallel_shader_compile");
+      const compile = (type: number, source: string) => {
+        const shader = gl.createShader(type)!;
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        return shader;
+      };
+      const program = gl.createProgram()!;
+      gl.attachShader(program, compile(gl.VERTEX_SHADER, VERTEX));
+      gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FRAGMENT));
+      gl.linkProgram(program);
+      const check = () => {
+        const waiting =
+          parallel &&
+          !gl.isContextLost() &&
+          !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR);
+        if (waiting) {
+          rafId = requestAnimationFrame(check);
+        } else if (gl.getProgramParameter(program, gl.LINK_STATUS)) {
+          setLake({ gl, program });
+        } else {
+          console.error("Night lake:", gl.getProgramInfoLog(program));
+        }
+      };
+      check();
+    };
+    // The closing lake waits until the visitor is on the way to it
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        observer.disconnect();
+        prepare();
+      },
+      { rootMargin: "1500px 0px" }
+    );
+    if (headlineRef) prepare();
+    else observer.observe(canvas);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(rafId);
+    };
+  }, [headlineRef]);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     const host = canvas?.parentElement;
-    const gl = canvas?.getContext("webgl", {
-      alpha: false,
-      antialias: false,
-      depth: false,
-      powerPreference: "low-power",
-    });
-    // Without WebGL the section keeps its plain night gradient
-    if (!canvas || !host || !gl) return;
-
-    const compile = (type: number, source: string) => {
-      const shader = gl.createShader(type)!;
-      gl.shaderSource(shader, source);
-      gl.compileShader(shader);
-      return shader;
-    };
-    const program = gl.createProgram()!;
-    gl.attachShader(program, compile(gl.VERTEX_SHADER, VERTEX));
-    gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FRAGMENT));
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      console.error("Night lake:", gl.getProgramInfoLog(program));
-      return;
-    }
+    if (!canvas || !host || !lake) return;
+    const { gl, program } = lake;
     gl.useProgram(program);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(
@@ -1595,6 +1642,7 @@ export function NightLake({
         .map(([x, foot, tall]) => [x, foot + tall / 2, tall * 0.6]);
       gl.uniform1f(uSpan, Math.max(1, Math.min(2.4, (1.1 * height) / width)));
       paint();
+      canvas.style.opacity = "1";
       wake();
     };
 
@@ -1627,13 +1675,13 @@ export function NightLake({
       document.removeEventListener("visibilitychange", wake);
       document.fonts.removeEventListener("loadingdone", measure);
     };
-  }, [shore, headlineRef, onReady]);
+  }, [lake, shore, headlineRef, onReady]);
 
   return (
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      className="absolute inset-0 w-full h-full pointer-events-none"
+      className="absolute inset-0 w-full h-full pointer-events-none opacity-0 transition-opacity duration-500"
     />
   );
 }

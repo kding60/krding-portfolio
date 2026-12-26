@@ -1,5 +1,5 @@
 import React from "react";
-import type { Project } from "@/lib/projects";
+import { smallerShots, type Project, type Shot } from "@/lib/projects";
 
 interface ProjectSectionProps {
   project: Project;
@@ -85,6 +85,19 @@ function PopoverStage({ project, onExpand }: ProjectSectionProps) {
   );
 }
 
+/**
+ * How wide a screenshot is drawn on its stage. A window is held by the stage's height
+ * (5:4, from 640px 16:10, less 4% on every side). The browser takes this as the picture's
+ * own width, so it must not be too small: it is rounded up.
+ */
+function drawnWidth({ width, height }: Shot, full: boolean) {
+  const share = (tall: number) =>
+    full ? 1 : Math.ceil(Math.min(0.92, tall * (width / height)) * 100 + 1) / 100;
+  const phone = share(0.72);
+  const wide = share(0.545);
+  return `(min-width: 1360px) ${Math.ceil(1280 * wide)}px, (min-width: 640px) calc((100vw - 80px) * ${wide}), calc((100vw - 40px) * ${phone})`;
+}
+
 function ShotStage(props: ProjectSectionProps) {
   const { project, activeIdx, onExpand } = props;
   const shot = project.shots[activeIdx];
@@ -110,6 +123,8 @@ function ShotStage(props: ProjectSectionProps) {
         >
           <img
             key={shot.id}
+            sizes={drawnWidth(shot, full)}
+            srcSet={smallerShots(shot)}
             src={shot.src}
             alt={shot.alt}
             width={shot.width}

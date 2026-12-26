@@ -74,11 +74,11 @@ html {
 }
 
 .hero-name {
-  animation: arrive 1400ms ease-out backwards;
+  animation: arrive 700ms ease-out backwards;
 }
 
 .hero-intro {
-  animation: arrive 900ms 700ms ease-out backwards;
+  animation: arrive 600ms 250ms ease-out backwards;
 }
 
 @keyframes shotEnter {
