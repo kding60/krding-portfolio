@@ -6,7 +6,6 @@ import { Lightbox } from "@/components/Lightbox";
 import {
   NightLake,
   type LakeActions,
-  type MoonVisit,
 } from "@/components/NightLake";
 import { PhaseMoon, type Phase } from "@/components/PhaseMoon";
 import { ProjectSection } from "@/components/ProjectSection";
@@ -72,35 +71,6 @@ const inlineLink =
 const lakeButton =
   "sr-only focus:not-sr-only focus:absolute focus:left-1/2 focus:-translate-x-1/2 focus:top-20 focus:z-10 focus:px-4 focus:py-2 focus:rounded-full focus:bg-lantern focus:text-ground focus:font-semibold";
 
-/** The names of the moon's guests, written along its lower edge. */
-function MoonNames({ visit }: { visit: MoonVisit | null }) {
-  const names = "Chang’e and the Jade Rabbit";
-  const size = visit ? Math.max(18, Math.min(23, visit.radius * 0.18)) : 0;
-  // The letters stand on the line, so it runs a letter's height outside the moon
-  const reach = visit ? visit.radius + size * 1.05 : 0;
-  return (
-    <div role="status">
-      {visit && (
-        <svg
-          role="img"
-          aria-label={names}
-          width="1"
-          height="1"
-          className="moon-names absolute overflow-visible pointer-events-none font-display"
-          style={{ left: `calc(50% + ${visit.x}px)`, top: visit.y }}
-        >
-          <path id="under-moon" d={`M${-reach} 0A${reach} ${reach} 0 0 0 ${reach} 0`} fill="none" />
-          <text fill="#f3e3bd" fontSize={size} letterSpacing="0.06em" textAnchor="middle">
-            <textPath href="#under-moon" startOffset="50%">
-              {names}
-            </textPath>
-          </text>
-        </svg>
-      )}
-    </div>
-  );
-}
-
 /** A title with what belongs to it, and for a part of the way here the moon as it stood then. */
 function Chapter({
   as: Heading = "h3",
@@ -143,7 +113,7 @@ export default function PortfolioPage() {
   // Each lake hands these over once it is drawn; without them there are no buttons
   const [heroLake, setHeroLake] = useState<LakeActions | null>(null);
   const [closingLake, setClosingLake] = useState<LakeActions | null>(null);
-  const [visit, setVisit] = useState<MoonVisit | null>(null);
+  const [visited, setVisited] = useState(false);
 
   const nameRef = useRef<HTMLHeadingElement>(null);
 
@@ -254,7 +224,7 @@ export default function PortfolioPage() {
             headlineRef={nameRef}
             paused={Boolean(expanded)}
             onReady={setHeroLake}
-            onVisit={setVisit}
+            onVisit={setVisited}
           />
           {/* For the keyboard: seen only while they have the focus */}
           {heroLake && (
@@ -267,7 +237,10 @@ export default function PortfolioPage() {
               </button>
             </div>
           )}
-          <MoonNames visit={visit} />
+          {/* Seen, she needs no caption. Those who cannot see her are told */}
+          <p role="status" className="sr-only">
+            {visited && "Chang’e, the moon goddess, is home with the Jade Rabbit"}
+          </p>
           <div
             className="absolute inset-x-0 flex justify-center"
             style={{ bottom: `${HERO_LAKE * 100}%` }}
@@ -279,14 +252,9 @@ export default function PortfolioPage() {
               Kevin Ding
             </h1>
           </div>
-          <div className="absolute inset-x-0 bottom-0 pb-8 sm:pb-12 px-4 sm:px-6 text-center">
-            <p className="hero-intro text-lg sm:text-[1.375rem] leading-[1.45] text-ink">
-              <span className="block text-balance">
-                I’m a software engineer at Amazon Prime Video.
-              </span>
-            </p>
+          <div className="sm:hidden absolute inset-x-0 bottom-0 pb-8 px-4">
             {/* A phone's header has no room for these */}
-            <p className="hero-intro sm:hidden mt-4 flex justify-center gap-8 text-ink">
+            <p className="hero-links flex justify-center gap-8 text-ink">
               <a
                 href="https://github.com/kding60"
                 target="_blank"

@@ -79,11 +79,6 @@ dd {
   }
 }
 
-/* The names of the moon's guests, once they are in view */
-.moon-names {
-  animation: arrive 600ms ease-out backwards;
-}
-
 /* The maze's route, as the game draws it: 8 on and 6 off, 28 units a second */
 .march {
   stroke-dasharray: 8 6;
@@ -106,7 +101,7 @@ dd {
   animation: arrive 700ms ease-out backwards;
 }
 
-.hero-intro {
+.hero-links {
   animation: arrive 600ms 250ms ease-out backwards;
 }
 
@@ -125,8 +120,7 @@ dd {
     scroll-behavior: auto;
   }
   .hero-name,
-  .hero-intro,
-  .moon-names,
+  .hero-links,
   .march,
   .shot-enter {
     animation: none;
