@@ -56,6 +56,8 @@ try {
         uniform1f.call(this, at, names.get(at) === "time" ? 0 : value);
       };
       gl.drawArrays = function (...args) {
+        // The distant lanterns move too: they are the only points
+        if (args[0] === this.POINTS) return;
         drawArrays.apply(this, args);
         if (this.canvas.closest("#top")) window.still = this.canvas.toDataURL("image/png");
       };

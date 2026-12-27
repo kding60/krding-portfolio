@@ -2,9 +2,10 @@
 
 import React, { useEffect, useRef, useState } from "react";
 
-const MAX_LANTERNS = 32;
+const MAX_LANTERNS = 6;
 /** Lanterns that visitors have let go, and rings on the water. */
 const MAX_RELEASED = 14;
+const MAX_ALL = MAX_LANTERNS + MAX_RELEASED;
 const MAX_RINGS = 12;
 /** Touched lanterns whose sparks are drawn at once. */
 const MAX_SPARKS = 3;
@@ -12,6 +13,157 @@ const MAX_SPARKS = 3;
 const VERTEX = `
 attribute vec2 corner;
 void main() { gl_Position = vec4(corner, 0.0, 1.0); }
+`;
+
+/** The outline of the farthest mountains. The swarm of distant lanterns rises from behind it. */
+const RIDGE = `
+float hash1(float n) {
+  n = fract(n * 0.1031);
+  n *= n + 33.33;
+  return fract(2.0 * n * n);
+}
+float noise1(float x) {
+  float i = floor(x), f = fract(x);
+  return mix(hash1(i), hash1(i + 1.0), f * f * (3.0 - 2.0 * f));
+}
+// The outline of a range: sharp crests, rounded hollows
+float crest(float x) {
+  float sum = 0.0, amp = 0.5;
+  for (int i = 0; i < 5; i++) {
+    float n = 1.0 - abs(2.0 * noise1(x) - 1.0);
+    sum += amp * n;
+    x = x * 2.13 + 7.3;
+    amp *= 0.5;
+  }
+  return sum;
+}
+float farRange(float x) {
+  return 0.035 + 0.11 * smoothstep(0.05, 0.95, abs(x - 0.13)) + 0.125 * crest(x * 1.9 + 3.7);
+}
+`;
+
+/**
+ * The swarm: lanterns so far off that they shrink from small ones to mere specks. Each is
+ * one point, drawn into a picture of the sky that farScene lays between the air and the
+ * mountains. So they cost next to nothing, come up from behind the ridge, pass behind
+ * every other lantern, and the water mirrors them with the hills.
+ */
+const SWARM_VERTEX = `
+precision highp float;
+attribute vec4 drift; // lane from -1 to 1, how far away from 0 to 1, start, and how high it gets
+uniform vec2 size;
+uniform float shore;
+uniform float time;
+uniform float eye;
+uniform float span;
+uniform vec3 moon;
+uniform vec3 moonRest;
+uniform float words; // half the width that is kept clear for the closing words
+uniform vec2 name; // half its width and its top: none comes up right behind the letters
+uniform vec3 poke; // where a visitor touched the sky, and how hot those around it burn
+varying vec4 look; // half height in pixels, light, distance, whim
+varying float gone; // how far it has faded
+varying float hot;
+${RIDGE}
+void main() {
+  float far = drift.y, sky = 1.0 - shore, halfWidth = 0.5 * size.x / size.y;
+  float whim = hash1(drift.z * 977.0 + drift.x * 131.0);
+  float small = min(1.0, 0.64 + halfWidth * 0.45);
+  // The farther, the slower
+  float pace = 1.0 / (97.5 * (1.0 + 1.3 * far));
+  float rise = fract(time * pace + drift.z);
+  float z = 0.0260 * pow(0.062, far) * small * mix(0.42, 1.0, rise);
+  // The farthest gather over the pass, where the valley opens
+  // The wind leans their paths a little, each stretch of the sky in its own way
+  float stream = 8.2 * drift.x + 2.4 * rise * (1.0 - 0.5 * far) + 1.3;
+  float aside = clamp(drift.x + 0.045 * sin(stream), -1.0, 1.0);
+  float lane = aside * mix(1.0, 0.40 + 0.60 * abs(aside), far);
+  float x = mix(0.0, 0.13 / span, far) + lane * mix(halfWidth * 0.97, min(halfWidth * 0.97, 0.80), far);
+  // Beside the closing words they keep to the sides
+  x = sign(x) * (words + abs(x) * (1.0 - words / halfWidth));
+  float foot = farRange(x * span);
+  float climb = mix(sky * 0.70, 0.12, pow(far, 0.75)) * mix(0.35, 1.0, drift.w);
+  // One whose way leads to the moon goes out below it
+  float under = moonRest.y - moonRest.z - 0.055 - foot;
+  climb = mix(climb, min(climb, under), 1.0 - smoothstep(0.055, 0.085, abs(x - moonRest.x)));
+  // Each comes a little closer as it rises, so it seems to gather way
+  float y = foot - 1.6 * z + climb * pow(rise, 1.08);
+  x += sin(time * 0.19 + whim * 40.0) * z * 0.5 - eye * 0.011 * (z / 0.0260);
+  float left = (1.0 - rise) / pace;
+  // They fly on until they are small, and only then fade: a larger one fading hangs there as a ghost
+  float fade = smoothstep(0.0, 5.0, left);
+  float light = smoothstep(0.0, 1.5, rise / pace);
+  // The near moon belongs to its guests
+  light *= max(smoothstep(0.004, 0.022, y - z - name.y), smoothstep(0.0, 0.02, abs(x) - name.x - z));
+  light *= smoothstep(0.0, 0.010, length(vec2(x, y) - moon.xy) - moon.z - z - 0.026);
+  // Going out, it dwindles to a spark. Fading at its full size, it hung there as a brown ghost
+  z *= mix(0.20, 1.0, light);
+  light = smoothstep(0.0, 0.30, light);
+  z *= mix(0.28, 1.0, smoothstep(0.0, 13.0, left));
+  light *= 1.0 + 0.07 * sin(time * (1.7 + whim) + whim * 50.0) + 0.04 * sin(time * (4.9 + whim) + whim * 90.0);
+  hot = poke.z * (1.0 - smoothstep(0.030, 0.075, length(vec2(x, y) - poke.xy)));
+  z *= 1.0 + 0.12 * hot;
+  light *= 1.0 + 0.45 * hot;
+  float tall = z * size.y;
+  look = vec4(tall, light, far, whim);
+  gone = 1.0 - fade;
+  gl_Position = vec4(x / halfWidth, 2.0 * y / sky - 1.0, 0.0, 1.0);
+  gl_PointSize = 2.0 * (tall * 1.7 + 2.5);
+}
+`;
+const SWARM_FRAGMENT = `
+precision highp float;
+varying vec4 look;
+varying float gone;
+varying float hot;
+void main() {
+  float tall = max(look.x, 1.05), far = look.z;
+  vec2 q = (gl_PointCoord - 0.5) * vec2(2.0, -2.0) * (look.x * 1.7 + 2.5) / tall;
+  // Each leans a little in the wind
+  float lean = 0.34 * (look.w - 0.5);
+  q = vec2(q.x + q.y * lean, q.y - q.x * lean);
+  float edge = 0.06 + 0.95 / tall;
+  float up = clamp(q.y * 0.5 + 0.5, 0.0, 1.0);
+  // The same six-sided paper as the near ones, as much of it as can be seen from here
+  float turn = (look.w - 0.5) * 0.9;
+  float wide = (0.600 + 0.147 * q.y - 0.10 * q.y * q.y) * 1.06;
+  float roof = 0.93 - 0.30 * abs(q.x - 0.12 * turn) * smoothstep(0.0, 0.5, abs(q.x - 0.12 * turn));
+  float body = (1.0 - smoothstep(wide - edge, wide + edge, abs(q.x)))
+    * (1.0 - smoothstep(roof - edge, roof + edge, q.y)) * smoothstep(-0.95 - edge, -0.95 + edge, q.y);
+  // The smallest are only a soft dot of light
+  float dot_ = exp(-dot(q * vec2(1.25, 0.95), q * vec2(1.25, 0.95)) * 1.1);
+  float shaped = smoothstep(2.0, 5.0, tall);
+  body = mix(dot_, body, shaped);
+  // Pale at the flame, orange above it, red at the crown
+  float u = q.x / max(wide, 0.2), flame = q.y + 0.72;
+  float lit = exp(-(u * u * 0.40 + flame * flame * 0.85));
+  vec3 crown = mix(vec3(0.80, 0.270, 0.060), vec3(0.80, 0.220, 0.055), far);
+  vec3 warm = mix(vec3(1.0, 0.50, 0.15), vec3(1.0, 0.44, 0.13), far);
+  vec3 heart = mix(vec3(1.0, 0.86, 0.52), vec3(1.0, 0.74, 0.38), far);
+  vec3 paper = mix(crown, warm, smoothstep(0.05, 0.62, lit));
+  paper = mix(paper, heart, smoothstep(0.48, 0.96, lit));
+  // The paper turns away at the sides, or it is a cut-out
+  paper *= 1.0 - 0.26 * u * u * smoothstep(3.0, 8.0, tall);
+  // Panels, the hoop and the flame come into view on the nearest of them
+  float fine = smoothstep(9.0, 20.0, tall);
+  float panel = u * 1.5 + turn;
+  float seam = (fract(panel + 0.5) - 0.5) / 1.5 / (0.05 + 0.5 / tall);
+  paper *= 1.0 - fine * 0.07 * exp(-seam * seam);
+  paper *= 1.0 - fine * 0.13 * step(0.5, fract(floor(panel + 100.5) * 0.5)) * (1.0 - lit);
+  float hoop = (q.y + 0.80 - 0.05 * u * u) / (0.030 + 0.6 / tall);
+  paper *= 1.0 - fine * vec3(0.30, 0.40, 0.46) * exp(-hoop * hoop);
+  vec2 fire = vec2(q.x, q.y + 0.62) / 0.17;
+  paper += (0.18 + fine * 0.30 + 0.5 * hot) * vec3(0.55, 0.52, 0.38) * exp(-dot(fire, fire));
+  paper = mix(mix(warm, heart, 0.60), paper, shaped);
+  // The air takes the light of the far ones, and a speck smaller than a pixel is fainter still
+  float strength = look.y * mix(1.0, 0.86, far) * mix(0.80, 1.0, fract(look.w * 7.3)) * min(1.0, look.x / 1.05);
+  // A breath of light close around each, from the flame: it makes a lamp of an orange shape
+  vec2 halo = q + vec2(0.0, 0.25);
+  vec3 glow = vec3(1.0, 0.42, 0.13) * 0.20 * exp(-dot(halo, halo) * 1.15) * strength;
+  // Fading, it lets the sky through sooner than its own light goes. The other way round it is brown
+  float left = 1.0 - gone;
+  gl_FragColor = vec4((paper * body * strength + glow) * left, body * strength * left * left);
+}
 `;
 
 /**
@@ -25,8 +177,8 @@ precision highp float;
 uniform vec2 size;
 uniform float shore;
 uniform float time;
-uniform vec4 lanterns[${MAX_LANTERNS}]; // x, y, half height, brightness
-uniform vec4 released[${MAX_RELEASED}]; // the same, for those let go by a visitor
+uniform vec4 lanterns[${MAX_ALL}]; // x, y, half height, brightness; from MAX_LANTERNS on those let go by a visitor
+uniform float air[${MAX_ALL}]; // how far away each one is: 0 is near, 1 is across the lake, less than 0 right before us
 uniform float afloat[${MAX_RELEASED}]; // how far this side of the far shore each one is
 uniform vec4 rings[${MAX_RINGS}]; // x, depth, age, strength
 uniform vec4 sparks[${MAX_SPARKS}]; // x, y, half height of a touched lantern, seconds since
@@ -35,6 +187,8 @@ uniform vec2 touched; // whether there are any released lanterns, any rings
 uniform sampler2D headline;
 uniform sampler2D moonFace;
 uniform sampler2D moonGuests; // painted on the face of the moon
+uniform sampler2D painting; // the paper of the lanterns, unrolled
+uniform float painted; // how far the ink has come into view
 uniform float visit; // how far the guests have come into view
 uniform float warmth; // the small moon under the pointer
 uniform vec4 stray; // a petal from the moon: x, y, turn, strength
@@ -47,30 +201,24 @@ uniform vec4 pagoda; // x, foot, height, tiers; none at height 0
 uniform vec4 pavilion;
 uniform vec2 pagodaLamps; // storeys woken by a touch, and how brightly they still burn
 uniform vec2 pavilionLamps;
+uniform sampler2D swarm; // the distant lanterns, over the sky only
+uniform sampler2D shimmer; // the same, small and blurred, for the water
 uniform float ceiling; // how far the sky darkens into the page above
 
 const vec3 GROUND = vec3(0.024, 0.039, 0.075);
 // Tints everything but the lanterns and the name: a little less red, more blue
-const vec3 NIGHT = vec3(0.77, 0.94, 1.24);
+const vec3 NIGHT = vec3(0.725, 0.94, 1.33);
 // The moon while it has guests: its bright plains and its dark seas
 const vec3 PEARL = vec3(0.88, 0.86, 0.80);
 const vec3 SEAS = vec3(0.36, 0.41, 0.52);
 
-float hash1(float n) {
-  n = fract(n * 0.1031);
-  n *= n + 33.33;
-  return fract(2.0 * n * n);
-}
+${RIDGE}
 // Small factors on purpose: large ones round differently in neighbouring cells
 // and cut hard edges into the water
 float hash(vec2 p) {
   vec3 q = fract(p.xyx * 0.1031);
   q += dot(q, q.yzx + 33.33);
   return fract((q.x + q.y) * q.z);
-}
-float noise1(float x) {
-  float i = floor(x), f = fract(x);
-  return mix(hash1(i), hash1(i + 1.0), f * f * (3.0 - 2.0 * f));
 }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -84,18 +232,6 @@ float fbm(vec2 p) {
 }
 float ripple(vec2 p) {
   return 0.6 * noise(p) + 0.4 * noise(p * vec2(2.3, 2.1) + 31.7) - 0.5;
-}
-
-// The outline of a range: sharp crests, rounded hollows
-float crest(float x) {
-  float sum = 0.0, amp = 0.5;
-  for (int i = 0; i < 5; i++) {
-    float n = 1.0 - abs(2.0 * noise1(x) - 1.0);
-    sum += amp * n;
-    x = x * 2.13 + 7.3;
-    amp *= 0.5;
-  }
-  return sum;
 }
 
 // The face of a mountain: spurs and gullies running down from its crest.
@@ -198,6 +334,58 @@ vec3 tower(vec2 p, vec4 t, vec2 lamps, float girth, float soft) {
   return vec3(solid, lit * step(0.0, q.y), moonlit);
 }
 
+// What farScene leaves for the moon and the stars, which hang behind the clouds: how
+// much open sky there is, and how thick the clouds are in it
+float clear = 0.0;
+float cover = 0.0;
+
+// The body of a cloud: broad banks with round billows on them, creased in between
+float billows(vec2 p, float crisp) {
+  float broad = 0.62 * noise(p) + 0.17 * abs(2.0 * noise(p * 2.13 + 17.1) - 1.0);
+  // Lying slantwise, the finer ones do not line up with the broad ones
+  p = vec2(p.x * 0.94 + p.y * 0.22, p.y * 0.94 - p.x * 0.10);
+  broad += 0.11 * abs(2.0 * noise(p * 4.6 + 51.7) - 1.0) + 0.05;
+  // The finest are lost in the ripples
+  if (crisp > 0.0) broad += crisp * (0.065 * noise(p * 10.3 + 9.4) + 0.035 * noise(p * 22.0 + 3.1) - 0.05);
+  return broad;
+}
+
+// Two decks of cloud under the moon. They lie flat overhead, so they get smaller and
+// slower towards the horizon. Thick parts are dark, thin ones and the edges on the
+// moon's side let its light through. WEATHER is how heavy they are: the lanterns come first
+const float WEATHER = 0.60;
+vec3 clouds(vec3 col, vec2 p, float y, float soft) {
+  vec3 before = col;
+  float lift = 1.0 / (y + 0.40);
+  vec2 deck = vec2(p.x * lift, lift * 2.2);
+  // The high one: fine long veils
+  vec2 h = vec2(deck.x * 1.1 - deck.y * 0.40 - time * 0.003, deck.y * 2.6 + deck.x * 0.35);
+  float high = fbm(h + 3.7);
+  // The low one: banks, pulled about by the air
+  vec2 q = vec2(deck.x * 1.75 - time * 0.009, deck.y * 2.0 + deck.x * 0.20 + 9.0) + (high - 0.5) * vec2(0.9, 0.5);
+  float crisp = 1.0 - smoothstep(0.003, 0.008, soft), low = billows(q, crisp);
+  vec2 moonward = moon.xy * vec2(span, 1.0) - p;
+  float away = length(moonward);
+  float lee = low;
+  if (soft < 0.004) lee = billows(q + moonward / (away + 0.05) * vec2(0.16, -0.26), 1.0);
+  float near = exp(-away * 3.0), hug = exp(-away * 9.0);
+  float veil = smoothstep(0.40, 0.80, high);
+  // They gather in places, and leave the sky clear in others
+  float gather = noise(vec2(q.x * 0.33 + 4.0, q.y * 0.30));
+  float thick = low - 0.16 * (1.0 - gather) + 0.045 + 0.06 * near;
+  float bank = smoothstep(0.43, 0.58, thick);
+  float lit = clamp(0.42 + (low - lee) * 3.2, 0.0, 1.0);
+  // Light comes through where a bank is thin
+  float thin = bank * (1.0 - smoothstep(0.47, 0.64, thick));
+
+  vec3 silver = (vec3(0.27, 0.30, 0.32) * near + vec3(0.74, 0.74, 0.70) * hug) * smoothstep(0.02, 0.36, y);
+  col += veil * (col * 0.30 + silver * 0.16);
+  vec3 body = col * mix(0.68, 1.16, lit) + vec3(0.024, 0.026, 0.028) * (0.5 + lit) + silver * (0.06 + 0.70 * lit * lit + 0.62 * thin);
+  col = mix(before, mix(col, body, bank * 0.94), WEATHER);
+  cover = (1.0 - (1.0 - 0.4 * veil) * (1.0 - bank)) * mix(WEATHER, 1.0, 0.3);
+  return col;
+}
+
 // soft is the width of an outline: crisp in the air, wider in the water. spot is
 // where the towers are looked up: small lit windows show every ripple, so in the
 // water they are moved less than the hills
@@ -210,24 +398,31 @@ vec3 farScene(vec2 p, vec2 spot, float soft) {
   // Air: dark overhead, paler and cooler towards the water
   vec3 col = mix(vec3(0.036, 0.047, 0.066), vec3(0.130, 0.166, 0.216), exp(-y * 2.8));
   col += vec3(0.146, 0.176, 0.206) * light;
-  float cloud = fbm(vec2(p.x * 1.1 + time * 0.004, p.y * 6.5 - p.x * 0.5));
-  col *= 0.76 + 0.50 * smoothstep(0.25, 0.8, cloud);
-
   // Three ranges open around the valley; each nearer one is darker
   float side = p.x - 0.13;
   float open_ = smoothstep(0.05, 0.95, abs(side));
-  float bank = fbm(vec2(p.x * 2.1 - time * 0.010, y * 13.0 + 4.0));
+  // Over the highest crest there is only sky, and nothing of the land has to be worked out
+  bool low = p.y < 0.27 + 2.0 * soft;
+  float bank = low ? fbm(vec2(p.x * 2.1 - time * 0.010, y * 13.0 + 4.0)) : 0.0;
   float wisp = smoothstep(0.28, 0.70, bank);
   vec3 mist = vec3(0.122, 0.152, 0.193) + vec3(0.110, 0.128, 0.150) * light;
 
-  float far = 0.035 + 0.11 * open_ + 0.125 * crest(p.x * 1.9 + 3.7);
-  float mid = 0.135 * open_ * open_ - 0.012
+  float far = low ? farRange(p.x) : 0.0;
+  float mid = !low ? 0.0 : 0.135 * open_ * open_ - 0.012
     + 0.090 * crest(p.x * 2.3 + 11.2) * smoothstep(0.02, 0.55, abs(side));
   // Their faces take the moonlight; in the water this blurs away with depth
   float toward = clamp((moon.x * span - p.x) * 3.0, -1.0, 1.0);
   float detail = 1.0 - smoothstep(0.002, 0.012, soft);
 
   float inside = 1.0 - smoothstep(far - soft * 2.0, far + soft * 2.0, p.y);
+  if (inside < 1.0) col = clouds(col, p, y, soft);
+  clear = 1.0 - inside;
+  // The distant lanterns fly below the clouds
+  if (soft < 1.1 / size.y) {
+    vec4 lit = texture2D(swarm, vec2(p.x / span * size.y / size.x + 0.5, p.y / (1.0 - shore)));
+    col = col * (1.0 - lit.a) + lit.rgb / NIGHT;
+    clear *= 1.0 - lit.a;
+  }
   if (inside > 0.0 && p.y > mid - soft * 2.0) {
     vec3 rock = vec3(0.050, 0.064, 0.086);
     if (detail > 0.0) {
@@ -338,7 +533,7 @@ vec3 blossoms(vec3 col, vec2 q) {
   return col;
 }
 
-// A full moon from a photograph, with a thin glow and a wisp of cloud across it
+// A full moon from a photograph, with a thin glow, behind the clouds
 vec3 moonOver(vec3 col, vec2 p) {
   vec2 q = (p - moon.xy) / max(moon.z, 0.0001);
   float r = length(q);
@@ -348,24 +543,21 @@ vec3 moonOver(vec3 col, vec2 p) {
   float window = 1.0 - max(beyond + 1.0, 0.0) / 12.0;
   window *= window;
 
-  vec2 air = (p - moon.xy) / moon.w;
-  float drift = fbm(vec2(air.x * 0.20 - air.y * 0.10 - time * 0.012, air.y * 0.85 + 3.0));
-  float cloud = smoothstep(0.34, 0.72, drift);
-  float across = (q.y + 0.30 - 0.22 * q.x + (drift - 0.5) * 2.2) / 0.50;
-  float wisp = 0.16 * exp(-across * across) + 0.06 * cloud;
+  // Clouds pass before it, but never hide it, least of all from its guests
+  float wisp = 0.50 * cover * (1.0 - 0.85 * visit);
 
   // Light hugging the rim, then the wide glow, both caught by the cloud
   float off = max(beyond + 0.04, 0.0);
   vec3 bloom = vec3(0.80, 0.87, 1.0) * 0.13 * exp(-off * 2.6)
     + vec3(0.50, 0.64, 0.92) * 0.070 * exp(-off * 0.70);
-  bloom *= mix(vec3(1.0), vec3(1.25, 0.95, 0.60), max(visit, 0.7 * warmth)) * (1.0 + 0.9 * warmth) * window * (0.70 + 0.60 * cloud + 0.35 * wisp) * moonlight;
+  bloom *= mix(vec3(1.0), vec3(1.25, 0.95, 0.60), max(visit, 0.7 * warmth)) * (1.0 + 0.9 * warmth) * window * (0.80 + 0.70 * cover) * moonlight;
   col = 1.0 - (1.0 - col) * (1.0 - bloom);
   float rim = 1.0 / (moon.z * size.y);
   if (r > 1.0 + rim) return col;
   // The disc fills 0.965 of its picture. The bias keeps it crisp at this small size
   vec3 face = texture2D(moonFace, q * 0.965 * 0.5 + 0.5, -0.6).rgb;
   // Under the pointer it takes on a little of the pearl that is to come
-  face *= mix(vec3(1.0), vec3(1.07, 1.02, 0.91), warmth);
+  face *= mix(vec3(1.02, 1.0, 0.975), vec3(1.07, 1.02, 0.91), warmth);
   if (visit > 0.0) {
     // The hem and ribbons stir. They come into view from the rabbit's side to hers
     float hem = smoothstep(0.25, -0.65, q.y);
@@ -390,108 +582,152 @@ vec3 moonOver(vec3 col, vec2 p) {
   return mix(col, face, moonlight * (1.0 - smoothstep(1.0 - rim, 1.0 + rim, r)));
 }
 
-// A few faint stars high up, where the air is clear and the moon does not drown them
-vec3 stars(vec2 p) {
-  float high = smoothstep(0.27, 0.46, p.y);
-  if (high <= 0.0) return vec3(0.0);
-  vec2 cell = floor(p / 0.052);
-  float a = hash(cell * 7.3 + 71.0), b = hash(cell * 5.9 + 137.0), c = hash(cell * 9.7 + 211.0);
-  if (c < 0.52) return vec3(0.0);
-  vec2 d = p - (cell + 0.15 + 0.7 * vec2(a, b)) * 0.052;
+// One field of stars, at most one to a cell. share is how many cells have one
+vec3 starfield(vec2 p, float cell_, float share, float bright, float seed) {
+  vec2 cell = floor(p / cell_);
+  float c = hash(cell * vec2(17.3, 11.9) + seed);
+  if (c > share) return vec3(0.0);
+  float a = hash(cell * vec2(13.7, 19.1) + seed + 71.0), b = hash(cell * vec2(23.9, 15.3) + seed + 137.0);
+  vec2 d = p - (cell + 0.1 + 0.8 * vec2(a, b)) * cell_;
   // Most are barely there; a handful stand out
-  float mag = (c - 0.52) / 0.48;
-  mag = 0.16 + 0.60 * mag * mag * mag;
-  float wide = max(0.00085, 0.75 / size.y);
-  float light = mag * exp(-dot(d, d) / (wide * wide)) * high;
-  light *= 0.88 + 0.12 * sin(time * (0.5 + a) + b * 40.0);
-  light *= moon.z > 0.0 ? mix(1.0, smoothstep(2.0, 9.0, (length(p - moon.xy) - moon.z) / moon.w + 1.0), moonlight) : 1.0;
-  light *= 1.0 - 0.75 * smoothstep(0.35, 0.65, fbm(vec2(p.x * span * 1.1 + time * 0.004, p.y * 6.5 - p.x * span * 0.5)));
-  return light * mix(vec3(0.72, 0.84, 1.0), vec3(1.0, 0.92, 0.80), step(0.72, b));
+  float mag = c / share;
+  mag = bright * (0.22 + 0.78 * mag * mag * mag * mag);
+  float wide = max(0.00080, 0.70 / size.y) * (1.0 + 0.35 * step(0.9, c / share) * bright);
+  float light = mag * exp(-dot(d, d) / (wide * wide));
+  light *= 0.86 + 0.14 * sin(time * (0.6 + 1.2 * a) + b * 40.0);
+  return light * mix(vec3(0.70, 0.83, 1.0), vec3(1.0, 0.90, 0.78), step(0.76, b));
 }
 
-// Sky lanterns: thin paper lit from inside by a small flame
-vec3 lantern(vec3 col, vec2 p, vec4 l, float id) {
+// Fine dust and a few brighter ones, thinning out in the haze over the mountains and
+// around the moon, and gone behind the clouds
+vec3 stars(vec2 p) {
+  float seen = smoothstep(0.20, 0.50, p.y) * clear * (1.0 - cover);
+  if (moon.z > 0.0) seen *= mix(1.0, smoothstep(1.5, 12.0, (length(p - moon.xy) - moon.z) / moon.w + 1.0), moonlight);
+  if (seen <= 0.01) return vec3(0.0);
+  // They lie closer together along one wide band across the sky
+  float band = (p.y - 0.44 - 0.42 * (p.x + 0.45)) / 0.17;
+  band = exp(-band * band);
+  return seen * (starfield(p, 0.0137, 0.07 + 0.19 * band, 0.62, 0.0) + starfield(p + 0.013, 0.061, 0.40, 1.5, 300.0));
+}
+
+// How far the panel facing q lies from the middle of a six-sided box
+float sixSided(vec2 q) {
+  q = abs(q);
+  return max(q.x, q.x * 0.5 + q.y * 0.8660254);
+}
+
+// The paper of a sky lantern: less than 0 inside it. Six panels, a little full with warm
+// air, lean outwards as they rise and fold over into a low roof. It has no floor
+float paperAt(vec3 p) {
+  float r = mix(sixSided(p.xz), length(p.xz), 0.20);
+  float side = r - (0.600 + 0.147 * p.y - 0.10 * p.y * p.y), roof = (sqrt(r * r + 0.012) * 0.42 + p.y - 0.92) * 0.9;
+  float fold = max(0.16 - abs(side - roof), 0.0) / 0.16;
+  return max(side, roof) + fold * fold * 0.04;
+}
+
+// Sky lanterns: painted paper on a hoop of bamboo, lit from inside by a small flame.
+// They are solid: the sight line is followed to the paper, and through the open bottom to
+// the inside of the far wall, so turning, looking up and light on every panel come by themselves
+vec3 lantern(vec3 col, vec2 p, vec4 l, float id, float far) {
   vec2 q = (p - l.xy) / l.z;
-  float r = dot(q, q);
+  float r = dot(q, q), close = step(far, -0.01);
+  far = max(far, 0.0);
   if (l.w <= 0.0 || r > 60.0) return col;
   // Glow in the damp air
   // Touched, it burns up to twice as bright, and its light reaches farther
   float blaze = smoothstep(1.10, 1.95, l.w);
-  col += l.w * l.w * mix(vec3(1.0, 0.50, 0.21), vec3(1.0, 0.57, 0.16), blaze) * (0.036 * exp(-r * (0.085 - 0.020 * blaze)) + 0.20 * exp(-r * 0.70));
-  if (r > 2.2) return col;
+  col += l.w * l.w * mix(vec3(1.0, 0.48, 0.17), vec3(1.0, 0.54, 0.15), blaze)
+    * (0.026 * (1.0 - 0.6 * far) * exp(-r * (0.110 - 0.045 * blaze)) + mix(0.18, 0.05, far) * exp(-r * 0.75)) * (1.0 - 0.45 * close);
+  if (r > 1.8) return col;
 
-  // No two are alike: lean, girth, taper and warmth
-  float a = hash1(id * 3.0 + 1.0), b = hash1(id * 5.0 + 2.0);
-  float c = hash1(id * 7.0 + 4.0);
-  float lean = (a - 0.5) * 0.18 + 0.06 * sin(time * 0.21 + a * 40.0);
-  q = vec2(q.x + q.y * lean, (q.y - q.x * lean) * (1.05 + 0.12 * c));
-  float near = smoothstep(0.012, 0.030, l.z);
-  float edge = 0.014 + 1.0 / (l.z * size.y);
+  // No two are alike: lean, girth and warmth, and which side of the painting they show
+  float a = hash1(id * 3.0 + 1.0), b = hash1(id * 5.0 + 2.0), c = hash1(id * 7.0 + 4.0);
+  float hand = mod(id, 2.0) < 0.5 ? -1.0 : 1.0;
+  float lean = (a - 0.5) * 0.18 + 0.05 * sin(time * 0.21 + a * 40.0);
+  q = vec2(q.x + q.y * lean, q.y - q.x * lean) * vec2(1.02 + 0.10 * c, 1.06);
+  float dot_ = 1.0 / (l.z * size.y);
+  float edge = 0.6 * dot_ + 0.035 * far;
 
-  // A soft paper box of four panels, turned a little away from the viewer:
-  // fold is where the corner nearest to us stands between the two sides
-  float yaw = (0.14 + 0.50 * fract(a * 7.3)) * (mod(id, 2.0) < 0.5 ? -1.0 : 1.0) + 0.05 * sin(time * 0.11 + b * 30.0);
-  float across = abs(cos(yaw)) + abs(sin(yaw));
-  float fold = sign(yaw) * (abs(cos(yaw)) - abs(sin(yaw))) / across;
-  float up = clamp((q.y + 1.0) * 0.5, 0.0, 1.0);
-  float half_ = (0.44 + 0.175 * across) * (0.96 + 0.08 * b);
-  // Sides a little full with warm air, and round shoulders, no two crowns quite alike
-  float below = 1.0 - min(up / 0.80, 1.0);
-  half_ *= 1.0 - (0.27 - 0.06 * c) * pow(below, 1.45);
-  float bend = 0.50 + 0.08 * b;
-  float corner = max(up - bend, 0.0) / (1.01 - bend);
-  half_ *= pow(max(0.02, 1.0 - corner * corner * corner), 0.47);
-  half_ += near * 0.014 * sin(q.y * 6.5 + a * 30.0) * (1.0 - up);
-  float u = clamp(q.x / max(half_, 0.05), -1.0, 1.0);
-  // Seen from below: the hem is highest at the near corner, the far rim lowest
-  // at the far one, and the opening lies between them
-  float hem = -0.93 + 0.075 * (1.0 - abs(u - fold) / (1.0 + sign(u - fold) * -fold));
-  float mouth = -0.93 - 0.075 * (1.0 - abs(u + fold) / (1.0 + sign(u + fold) * fold));
-  float body = (1.0 - smoothstep(half_ - edge, half_ + edge, abs(q.x)))
-    * (1.0 - smoothstep(0.955 - edge, 0.955 + edge, q.y + (0.20 + 0.14 * a) * q.x * q.x + (c - 0.5) * 0.12 * q.x))
-    * smoothstep(mouth - edge, mouth + edge, q.y);
-  if (body <= 0.0) return col;
+  if (abs(q.x) > 0.84) return col;
+  // The higher it hangs, the more one looks up into it
+  float pitch = mix(0.05, 0.40, smoothstep(0.02, 0.56, l.y));
+  // It turns slowly to and fro in the air, about one of the two branches painted around it
+  float yaw = hand * (mix(-1.05, -4.15, step(0.5, b)) + (c - 0.5) * 0.5 + 0.75 * sin(time * (0.070 + 0.030 * a) + a * 40.0)), cs = cos(yaw), sn = sin(yaw);
+  vec3 o = vec3(q.x, q.y * cos(pitch), q.y * sin(pitch)), d = vec3(0.0, sin(pitch), -cos(pitch));
+  o = vec3(cs * o.x - sn * o.z, o.y, sn * o.x + cs * o.z);
+  d = vec3(-sn * d.z, d.y, cs * d.z);
 
-  // Each panel is lit by itself: brightest in its middle, the turned one dimmer
-  float right = smoothstep(fold - 0.05, fold + 0.05, u), second = step(fold, u);
-  float panel = mix((u - (fold - 1.0) * 0.5) / ((fold + 1.0) * 0.5),
-                    (u - (fold + 1.0) * 0.5) / ((1.0 - fold) * 0.5), second);
-  float turned = fold > 0.0 ? right : 1.0 - right;
-  // Light falls off from the flame to the crown and round the sides
-  float rise = q.y + 0.86;
-  float lit = exp(-(u * u * (0.42 - 0.16 * blaze) + rise * rise * (0.36 - 0.20 * blaze)));
-  lit *= (1.04 - 0.16 * panel * panel) * (1.0 - 0.15 * turned);
-  if (near > 0.0) {
-    // Creases in the thin paper, and the fold where two panels meet
-    float turn = panel * 0.5 + second * 3.0 + a * 40.0;
-    float crease = noise(vec2(turn * 5.0, q.y * 1.5 + a * 20.0)) - 0.5;
-    float fine = noise(vec2(turn * 11.0 - q.y * 2.0, q.y * 4.0 + b * 30.0)) - 0.5;
-    lit *= 1.0 + near * (0.22 * crease + 0.12 * fine) * smoothstep(0.0, 0.12, abs(u - fold));
-    float ridge = (u - fold) / 0.045;
-    lit *= 1.0 - near * 0.13 * exp(-ridge * ridge);
+  // Where the sight line runs deepest inside the paper, or passes it closest
+  float from = -1.1, to = 1.1, m = -0.26, n = 0.26;
+  float atM = paperAt(o + d * m), atN = paperAt(o + d * n);
+  for (int i = 0; i < 12; i++) {
+    bool left = atM < atN;
+    if (left) { to = n; n = m; atN = atM; m = from + 0.382 * (to - from); }
+    else { from = m; m = n; atM = atN; n = from + 0.618 * (to - from); }
+    float there = paperAt(o + d * (left ? m : n));
+    if (left) atM = there; else atN = there;
   }
+  float body = 1.0 - smoothstep(-edge, edge, min(atM, atN));
+  if (body <= 0.0) return col;
+  // From there, outwards to the near wall and to the far one
+  float mid = atM < atN ? m : n;
+  vec2 inner = vec2(mid), outer = vec2(mid - 1.1, mid + 1.1);
+  for (int i = 0; i < 9; i++) {
+    vec2 half_ = 0.5 * (inner + outer);
+    if (paperAt(o + d * half_.x) < 0.0) inner.x = half_.x; else outer.x = half_.x;
+    if (paperAt(o + d * half_.y) < 0.0) inner.y = half_.y; else outer.y = half_.y;
+  }
+  vec3 front = o + d * inner.x, back = o + d * inner.y;
+  // Below the hem one looks through the opening at the far wall, and below that past it
+  float open = 1.0 - smoothstep(-edge, edge, front.y + 0.92);
+  body *= mix(1.0, smoothstep(-edge, edge, back.y + 0.92), open);
+  if (body <= 0.0) return col;
+  vec3 at = open > 0.5 ? back : front;
+  // Which way the paper faces. Felt over about a pixel, so the folds stay smooth
+  vec2 k = vec2(1.0, -1.0);
+  float e = 0.015 + 0.6 * dot_;
+  vec3 out_ = normalize(k.xyy * paperAt(at + k.xyy * e) + k.yyx * paperAt(at + k.yyx * e)
+    + k.yxy * paperAt(at + k.yxy * e) + k.xxx * paperAt(at + k.xxx * e));
+
+  // Every panel is lit by the flame as it stands to it, and glows most where one looks
+  // through the paper straight at the fire
+  vec3 fire = vec3(0.0, -0.68 + 0.10 * blaze, 0.0), way = at - fire;
+  float away = dot(way, way), past = length((fire - o) - d * dot(fire - o, d));
+  float lit = 0.46 * max(dot(out_, way), 0.0) / sqrt(away) / (away * mix(1.3, 0.55, blaze) + 0.40);
+  lit += mix(0.31, 0.46, blaze) * exp(-(at.y + 0.7) * mix(0.48, 0.22, blaze)) + 0.30 * exp(-past * past * 3.6);
+  float facing = abs(dot(out_, d));
+  lit *= 0.54 + 0.46 * facing;
   // Going out, it loses the pale heart first and turns orange, then red
   float alive = min(l.w, 1.0);
-  lit *= mix(0.30, 1.0, alive);
-  // As a camera sees it: the paper near the flame burns out to a pale yellow,
+  lit *= mix(0.60, 1.0, alive);
+  // The paper is double where two panels are glued together
+  float turn = atan(at.x, at.z);
+  float seam = (fract(turn / 1.0471976 + 0.5) - 0.5) * 1.0471976 * length(at.xz) / (0.020 + 1.2 * dot_ / max(facing, 0.1));
+  lit *= 1.0 - 0.22 * exp(-seam * seam) * min(1.0, 0.03 / dot_) * smoothstep(0.15, 0.50, facing) * (1.0 - 0.7 * far);
+
+  // Paper as a camera sees it: near the flame it burns out to a pale cream,
   // and only the crown and the sides keep their orange
-  vec3 deep = mix(vec3(0.46, 0.130, 0.028), vec3(0.50, 0.170, 0.045), b);
-  vec3 warm = mix(vec3(0.98, 0.50, 0.15), vec3(1.0, 0.58, 0.23), b);
-  vec3 paper = mix(deep, warm, smoothstep(0.08, 0.58, lit));
-  paper = mix(paper, vec3(1.0, 0.89, 0.64), smoothstep(0.50, 0.90, lit));
-  paper *= 1.0 - 0.22 * u * u * u * u;
-  // Under the rim one looks in at the flame itself
-  vec2 f = vec2(q.x + lean * 0.4, q.y + 0.84);
-  float flame = exp(-(f.x * f.x * (60.0 - 22.0 * blaze) + f.y * f.y * (f.y > 0.0 ? mix(22.0, 3.2, blaze) : 90.0)));
-  vec2 at = (q.yy - vec2(hem, mouth + 0.018)) / vec2(0.024, 0.020);
-  vec2 line = exp(-at * at);
-  float inside = 1.0 - smoothstep(-0.03, 0.02, q.y - hem);
-  paper = mix(paper, vec3(1.0, 0.72, 0.38) * (1.02 - 0.45 * u * u), near * 0.85 * inside * alive);
-  paper *= 1.0 - near * (0.40 * line.x + 0.42 * line.y);
-  paper += vec3(0.55, 0.62, 0.55) * flame * alive * alive;
-  paper *= vec3(1.0, mix(0.45, 1.0, alive), mix(0.20, 1.0, alive)) * (0.5 + 0.5 * alive) * (0.8 + 0.2 * l.w);
-  col = mix(col, paper, body * smoothstep(0.0, 0.90, alive));
-  return col;
+  vec3 deep = mix(vec3(0.54, 0.145, 0.022), vec3(0.58, 0.175, 0.034), b);
+  vec3 warm = mix(vec3(0.98, 0.46, 0.125), vec3(1.0, 0.53, 0.180), b);
+  vec3 paper = mix(deep, warm, smoothstep(0.08, 0.60, lit));
+  paper = mix(paper, mix(vec3(0.99, 0.83, 0.54), vec3(0.98, 0.75, 0.42), close), smoothstep(0.55, 1.05, lit));
+  // A plum branch is painted around it, and stands dark against the light. From afar only
+  // a breath of it is left
+  vec3 ink = texture2D(painting, vec2(hand * turn / 6.2831853, (at.y + 0.92) / 1.86)).rgb;
+  paper *= mix(vec3(1.0), ink, painted * (1.0 - 0.6 * open) * (1.0 - 0.8 * far));
+  paper = mix(paper, vec3(1.0, 0.68, 0.33) * (1.08 - 0.45 * past), 0.7 * open);
+  vec2 hoop = (vec2(front.y, back.y) + 0.905) / (0.012 + 0.6 * dot_);
+  hoop = exp(-hoop * hoop) * vec2(1.0, 0.7 * open);
+  paper *= 1.0 - vec3(0.55, 0.66, 0.74) * max(hoop.x, hoop.y) * min(1.0, 0.03 / dot_) * (1.0 - 0.5 * far);
+  paper += vec3(0.55, 0.57, 0.45) * exp(-past * past * mix(mix(70.0, 110.0, open), 26.0, blaze)) * alive * alive;
+  paper *= vec3(1.0, mix(0.80, 1.0, alive), mix(0.60, 1.0, alive)) * (0.8 + 0.2 * max(l.w, 1.0));
+  // The large ones at the edges are held back, or they rival the name and the moon
+  paper *= 1.0 - mix(0.03, 0.07, close) * (1.0 - blaze);
+  // Haze dims and reddens a distant one and lets a little of the night through
+  paper *= mix(vec3(1.0), vec3(0.93, 0.79, 0.62), far);
+  // Coming and going, it lets the night through sooner than its light goes: the other way
+  // round it would be a brown ghost
+  return col * (1.0 - body * alive * alive * (1.0 - 0.03 * far)) + paper * body * alive * (1.0 - 0.03 * far);
 }
 
 // Sparks from a touched lantern: they drip from the flame through the open bottom, spread a
@@ -517,11 +753,6 @@ vec3 sparkle(vec3 col, vec2 p, vec4 s, float id) {
   return col;
 }
 
-vec3 lanternLight(vec3 col, vec2 p) {
-  for (int i = 0; i < ${MAX_LANTERNS}; i++) col = lantern(col, p, lanterns[i], float(i));
-  return col;
-}
-
 // On water a light becomes a column, broken where the surface tilts away. deep is
 // how far below the far shore its middle lies: as far as the lantern is above
 vec3 lanternColumn(vec2 p, float depth, float tilt, vec4 l, float deep) {
@@ -538,12 +769,13 @@ vec3 lanternColumn(vec2 p, float depth, float tilt, vec4 l, float deep) {
 vec3 lanternColumns(vec2 p, float depth, float tilt, float glint) {
   vec3 col = vec3(0.0);
   for (int i = 0; i < ${MAX_LANTERNS}; i++)
-    col += lanternColumn(p, depth, tilt, lanterns[i], lanterns[i].y);
+    // That of one right before us would lie below the picture
+    if (air[i] >= 0.0) col += lanternColumn(p, depth, tilt, lanterns[i], lanterns[i].y);
   col *= 1.0 - 0.85 * smoothstep(0.12, 0.27, depth);
   // One let go nearby is mirrored nearby, and only on this side of itself
   if (touched.x > 0.0) for (int i = 0; i < ${MAX_RELEASED}; i++) {
     float g = afloat[i];
-    col += lanternColumn(p, depth, tilt, released[i], released[i].y + 2.0 * g)
+    col += lanternColumn(p, depth, tilt, lanterns[i + ${MAX_LANTERNS}], lanterns[i + ${MAX_LANTERNS}].y + 2.0 * g)
       * smoothstep(g - 0.004, g + 0.004, depth)
       * (1.0 - 0.85 * smoothstep(0.12, 0.27, depth - g));
   }
@@ -592,10 +824,10 @@ void main() {
   float depth = max(-p.y, 0.0);
   // Air and water share one call of farScene. A compiler copies a function into every
   // call, and with two the lake took a tenth of a second longer to appear
-  bool air = p.y >= -bay;
+  bool above = p.y >= -bay;
   vec2 at = vec2(p.x, p.y + bay), spot = vec2(p.x, p.y + footing), ring = vec2(0.0);
   float soft = 1.0 / size.y, swell = 0.0, fine = 0.0, tilt = 0.0, reach = 0.0;
-  if (!air) {
+  if (!above) {
     // Ripples shrink towards the far shore, as they do with distance
     float away = 1.0 / (depth + 0.03);
     vec2 w = vec2(p.x * away * 0.42, away * 1.5);
@@ -613,16 +845,23 @@ void main() {
     soft = 1.2 / size.y + depth * 0.05;
   }
   col = farScene(at, spot, soft);
-  if (air) {
+  if (above) {
     // Overhead the scene meets the page above it
     float roof = smoothstep(0.62 - shore, 1.0 - shore, p.y) * ceiling;
     col = mix(col, GROUND, roof) + stars(p) * (1.0 - roof);
-    col = lanternLight(moonOver(col, p), p);
+    col = moonOver(col, p);
   } else {
     col *= mix(0.86, 0.50, smoothstep(0.0, 0.30, depth));
     col += vec3(0.060, 0.074, 0.094) * NIGHT * tilt * (0.3 + reach) * (0.4 + afterglow(vec2(p.x, 0.1)));
     col += lanternColumns(vec2(p.x + ring.x * 0.030, p.y), depth, tilt,
       smoothstep(-0.04, 0.32, fine + swell * 0.35 + ring.y * 0.5));
+    // The distant ones leave a faint warm shimmer on the far water
+    if (depth < 0.40) {
+      vec2 uv = vec2((p.x + ring.x * 0.030 + tilt * (0.006 + depth * 0.09)) * size.y / size.x + 0.5, depth / (1.0 - shore));
+      vec2 up = vec2(0.0, 0.010 + depth * 0.11);
+      vec3 warm = texture2D(shimmer, uv).rgb + 0.8 * (texture2D(shimmer, uv + up).rgb + texture2D(shimmer, uv - up).rgb);
+      col += dot(warm, vec3(0.6, 0.3, 0.1)) * vec3(1.45, 0.80, 0.24) * 0.62 * smoothstep(-0.02, 0.34, fine + swell * 0.35 + ring.y * 0.5) * (1.0 - smoothstep(0.10, 0.36, depth));
+    }
     // The moon's path: glitter that widens and breaks towards the viewer
     // A closer moon lays down a wider one
     float closer = clamp((moon.z / max(moon.w, 0.0001) - 1.0) / 3.0, 0.0, 1.0);
@@ -640,19 +879,27 @@ void main() {
   }
   // Mist drifts over the far water in banks. It climbs the shore softly and thins
   // out along the woods, so it never draws a line from side to side
-  float drift = fbm(vec2(p.x * 2.3 - time * 0.012, p.y * 16.0 + time * 0.004 + 6.0));
   float lying = exp(-(p.y > 0.0 ? p.y * 30.0 : -p.y * 75.0));
+  float drift = lying > 0.003 ? fbm(vec2(p.x * 2.3 - time * 0.012, p.y * 16.0 + time * 0.004 + 6.0)) : 0.0;
   lying *= (0.10 + 0.90 * smoothstep(0.32, 0.68, drift)) * (1.0 - 0.72 * land);
-  col = mix(col, vec3(0.150, 0.180, 0.222) * NIGHT * (0.70 + 0.6 * afterglow(vec2(p.x, 0.1))), lying * 0.52);
-  if (touched.x > 0.0) for (int i = 0; i < ${MAX_RELEASED}; i++) col = lantern(col, p, released[i], float(i) + 40.0);
+  vec4 mist = vec4(vec3(0.150, 0.180, 0.222) * NIGHT * (0.70 + 0.6 * afterglow(vec2(p.x, 0.1))), lying * 0.52);
+  // The lanterns of the sky hang behind the mist, those let go nearby before it. Both in one
+  // loop, for the same reason as above: lantern() is by far the longest function
+  for (int i = 0; i < ${MAX_ALL}; i++) {
+    bool own = i >= ${MAX_LANTERNS};
+    if (i == ${MAX_LANTERNS}) col = mix(col, mist.rgb, mist.a);
+    if (own ? touched.x > 0.0 : above)
+      col = lantern(col, p, lanterns[i], own ? float(i - ${MAX_LANTERNS}) + 40.0 : float(i), air[i]);
+  }
   if (sparking > 0.0) for (int i = 0; i < ${MAX_SPARKS}; i++) col = sparkle(col, p, sparks[i], float(i));
   if (stray.w > 0.0) {
     float lies = settled.x;
     vec2 d = p - stray.xy;
-    // Its image in the water rises to meet it
-    vec2 m = vec2(d.x + 0.0016 * sin(p.y * 900.0 + time * 3.0), 2.0 * settled.y - p.y - stray.y);
+    // Its image in the water rises to meet it, and shows only once it is near
+    vec2 m = vec2(d.x + 0.0005 * sin(p.y * 500.0 + time * 3.0), 2.0 * settled.y - p.y - stray.y);
+    float close = 1.0 - smoothstep(0.02, 0.14, stray.y - settled.y);
     if (p.y < 0.0 && dot(m, m) < 0.0002)
-      col = petal(col, m, 0.0068, 3.0 / size.y, stray.z, 0.4, 0.26 * stray.w * (1.0 - lies), 0.0);
+      col = petal(col, m, 0.0068, 3.0 / size.y, stray.z, 0.4, 0.26 * stray.w * close * (1.0 - lies), 0.0);
     // Afloat it is seen from the side, rocks a little, and shades the water under it
     d.y += lies * 0.0007 * sin(time * 1.7 + d.x * 160.0);
     d.y /= mix(1.0, 0.36, lies);
@@ -670,142 +917,232 @@ void main() {
 `;
 
 /**
- * Lanterns rise in two flights, medium and large ones, not far apart in size: twice as
- * large, they looked like a different kind. There are no small far ones: they read as
- * dots. Every one grows as it rises, because the wind brings it closer. All of them rise
- * at one pace, so the sky stays as evenly filled as it was laid out: with two paces the
- * fast ones kept catching up, and bunches and holes came and went. The lanes and starts
- * were searched over the whole cycle, together with those the lake lets go itself (OWN),
- * for the smallest holes in the sky and as many on the left as on the right, with the
- * middles of any two at least two lantern heights apart from 320 to 2560 px wide. None
- * meets the moon, or on a phone hides the pagoda, none hangs half lit at the edge of the
- * name, and the sky never empties or fills up: search again after changing a size, lane,
- * climb or period.
+ * These few hang between NEAR and FAR, and the swarm (SWARM) goes on from there down to
+ * specks. A handful of tiny ones among large ones read as dots; many of every size read as
+ * distance. The air helps (the far ones are softer, redder and dimmer), and so does how far
+ * one looks up into them, and how they slide past each other when the pointer moves. Every
+ * one grows as it rises, because the wind brings it closer. In the hero they keep to the
+ * sides, so that none passes behind the name: the middle belongs to the swarm.
+ * All of them rise at one pace, so the sky stays as evenly filled as it was laid out: with
+ * two paces the fast ones kept catching up, and bunches and holes came and went. The lanes
+ * and starts were searched over the whole cycle, together with those the lake lets go
+ * itself (OWN), for the smallest holes in the sky and as many on the left as on the right.
+ * Neighbours differ in distance where they can, and no two overlap from 320 to 2560 px
+ * wide. None meets the moon, or on a phone hides the pagoda, and the sky never empties or
+ * fills up: check again after changing a size, lane, climb, distance or period.
  * On a wide screen a lane that leans by more than about 0.1 slides sideways faster than
  * it rises, and seems to flee to the edge.
  */
 interface Flight {
   period: number;
-  /** Half height at the water and at the top, in section heights. */
-  size: [number, number];
-  /** How much they differ in size: 0.1 is a tenth larger or smaller. */
-  vary: number;
-  /** Share of the sky it climbs: a distant lantern stays nearer the horizon. */
-  climb: number;
-  /** Lane at the shore, lane at the top (-1 to 1 across), start in the period. */
-  paths: [number, number, number][];
+  /**
+   * Lane at the shore, lane at the top (-1 to 1 across), start in the period, and how far
+   * away: 0 is this side of the lake, 1 the other. The far ones come first, so that the
+   * near ones are drawn over them.
+   */
+  paths: [number, number, number, number][];
 }
+/** Half height at the water and at the top, in section heights, and the share of the sky it climbs. */
+const NEAR = { size: [0.04, 0.061], climb: 1 };
+const FAR = { size: [0.027, 0.031], climb: 0.9 };
+/**
+ * In the hero, on a wide screen, those with a distance below 0 pass right before us at the
+ * side edges: large and partly outside the picture. They drift in from
+ * the side, and out again below the menu, rise faster than the others and leave over the top, so they never light up or go
+ * out in view. At the closing lake they are near ones like any other.
+ */
+const CLOSE = { size: [0.07, 0.083], climb: 1.55 };
 
-const FLIGHTS: Flight[] = [
-  {
-    period: 156,
-    size: [0.025, 0.033],
-    vary: 0.08,
-    climb: 0.9,
-    paths: [
-      [0.354, 0.368, 0.549],
-      [0.805, 0.763, 0.266],
-      [0.12, 0.074, 0.646],
-      [-0.904, -0.929, 0.759],
-      [-0.81, -0.767, 0.252],
-      [-0.079, -0.111, 0.827],
-      [0.097, 0.07, 0.18],
-    ],
-  },
-  {
-    period: 156,
-    size: [0.028, 0.041],
-    vary: 0.1,
-    climb: 1,
-    paths: [
-      [-0.348, -0.354, 0.898],
-      [-0.273, -0.242, 0.383],
-      [-0.65, -0.612, 0.667],
-      [0.546, 0.502, 0.048],
-      [0.93, 0.93, 0.735],
-    ],
-  },
-];
+const FLIGHTS: Flight = {
+  period: 156,
+  paths: [
+    [-0.904, -0.929, 0.759, 0.95],
+    [0.805, 0.763, 0.266, 0.75],
+    [-0.65, -0.612, 0.667, 0.4],
+    [0.546, 0.502, 0.048, 0.2],
+    [0.91, 0.91, 0.4, -0.5],
+    [-0.81, -0.767, 0.909, -0.5],
+  ],
+};
 
-/** Fewer for a tablet, whose narrower sky fills up sooner. */
-const TABLET_FLIGHTS: Flight[] = [
-  {
-    period: 156,
-    size: [0.025, 0.033],
-    vary: 0.08,
-    climb: 0.9,
-    paths: [
-      [0.847, 0.871, 0.067],
-      [0.343, 0.372, 0.799],
-      [0.598, 0.594, 0.343],
-      [-0.046, -0.094, 0.179],
-    ],
-  },
-  {
-    period: 156,
-    size: [0.028, 0.041],
-    vary: 0.1,
-    climb: 1,
-    paths: [
-      [-0.576, -0.58, 0.828],
-      [-0.174, -0.179, 0.526],
-      [-0.802, -0.753, 0.558],
-    ],
-  },
-];
+/** A tablet's narrower sky fills up sooner. */
+const TABLET_FLIGHTS: Flight = {
+  period: 156,
+  paths: [
+    [-0.802, -0.753, 0.558, 1],
+    [0.5, 0.5, 0.343, 0.8],
+    [0.847, 0.871, 0.067, 0.15],
+    [-0.44, -0.47, 0.828, 0],
+  ],
+};
 
-/** A phone has room for fewer, closer in size, with lanes searched the same way. */
-const PHONE_FLIGHTS: Flight[] = [
-  {
-    period: 156,
-    size: [0.028, 0.035],
-    vary: 0.08,
-    climb: 0.92,
-    paths: [
-      [-0.568, -0.667, 0.089],
-      [-0.393, -0.486, 0.76],
-      [-0.529, -0.62, 0.434],
-    ],
-  },
-  {
-    period: 156,
-    size: [0.03, 0.041],
-    vary: 0.08,
-    climb: 1,
-    paths: [
-      [0.414, 0.492, 0.082],
-      [0.438, 0.473, 0.437],
-      [0.668, 0.767, 0.745],
-    ],
-  },
-];
+/** A phone has room for fewer, with lanes searched the same way. */
+const PHONE_FLIGHTS: Flight = {
+  period: 156,
+  paths: [
+    [-0.529, -0.62, 0.434, 1],
+    [0.414, 0.492, 0.082, 0.4],
+    [-0.393, -0.486, 0.76, 0.15],
+    [0.668, 0.767, 0.6, 0],
+  ],
+};
+
+/** Beside the closing words on a phone or tablet, lanterns keep to the sides. */
+const CLOSING_FLIGHTS: Flight = {
+  period: 130,
+  paths: [
+    [0.89, 0.89, 0.42, 1],
+    [-0.9, -0.9, 0.67, 0.8],
+    [0.86, 0.86, 0.92, 0.5],
+    [-0.87, -0.87, 0.17, 0.3],
+  ],
+};
 
 /**
- * Beside the closing words on a phone or tablet, lanterns keep to the sides. There is no
- * room there to pass each other, so all of them rise at one pace.
+ * How many distant lanterns there are. Seen from the shore, lanterns let go all over the
+ * country beyond the mountains are many and tiny, and only few of them are near.
+ * The seeds were searched over the first minutes for few overlaps, an even balance of left and
+ * right, and no wide gap: look again after a change to the numbers here or in SWARM_VERTEX.
  */
-const CLOSING_FLIGHTS: Flight[] = [
-  {
-    period: 130,
-    size: [0.028, 0.035],
-    vary: 0.08,
-    climb: 0.92,
-    paths: [
-      [0.89, 0.89, 0.42],
-      [0.86, 0.86, 0.92],
-    ],
-  },
-  {
-    period: 130,
-    size: [0.03, 0.037],
-    vary: 0.08,
-    climb: 1,
-    paths: [
-      [-0.87, -0.87, 0.17],
-      [-0.9, -0.9, 0.67],
-    ],
-  },
-];
+const SWARM = {
+  desktop: { count: 78, seed: 452 },
+  tablet: { count: 50, seed: 1384 },
+  phone: { count: 30, seed: 327 },
+  /** The closing words need the middle. On a phone nothing is left beside them. */
+  closing: { count: 40, seed: 608 },
+  closingPhone: { count: 0, seed: 0 },
+};
+type Swarm = (typeof SWARM)["desktop"];
+/** The texture unit of their picture, after the name, the moon and its guests. The next one holds their shimmer. */
+const SWARM_UNIT = 4;
+/**
+ * Lane, distance, start and height of each, the far ones first. A new one takes the freest
+ * of some random places: evenly spaced they would stand in rows, and by chance alone in heaps.
+ */
+const swarmOf = ({ count, seed: first }: Swarm) => {
+  const all: number[][] = [];
+  for (let i = 0; i < count; i++) {
+    const far = Math.sqrt(1 - (i + 0.5) / count);
+    let best: number[] = [];
+    let freest = -1;
+    for (let n = 0; n < 8; n++) {
+      const seed = i * 8 + n + first * 1000;
+      const lane = 2 * chance(seed) - 1;
+      const start = chance(seed + 5000);
+      const room = Math.min(
+        ...all.map(([x, , s]) =>
+          Math.hypot(x - lane, 1.6 * (0.5 - Math.abs(0.5 - Math.abs(s - start))))
+        ),
+        9
+      );
+      if (room > freest) [freest, best] = [room, [lane, far, start, chance(seed + 9000)]];
+    }
+    all.push(best);
+  }
+  return new Float32Array(all.flat());
+};
+
+interface SwarmView {
+  size: [number, number];
+  shore: number;
+  time: number;
+  eye: number;
+  span: number;
+  moon: number[];
+  moonRest: number[];
+  words: number;
+  name: number[];
+  poke: number[];
+}
+/** Sets up the picture of the distant lanterns and hands over what draws it. */
+const prepareSwarm = (gl: WebGLRenderingContext, program: WebGLProgram) => {
+  const at = (name: string) => gl.getUniformLocation(program, name);
+  const [uSize, uShore, uTime, uEye, uSpan, uMoon, uMoonRest, uWords, uName, uPoke] = [
+    "size",
+    "shore",
+    "time",
+    "eye",
+    "span",
+    "moon",
+    "moonRest",
+    "words",
+    "name",
+    "poke",
+  ].map(at);
+  const drift = gl.getAttribLocation(program, "drift");
+  const points = gl.createBuffer();
+  // Their picture, and a sixth of its size the shimmer: small, it is blurred for nothing
+  const pictures = [1, 6].map((less, i) => {
+    const texture = gl.createTexture();
+    const unit = gl.TEXTURE0 + SWARM_UNIT + i;
+    gl.activeTexture(unit);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    return {
+      less,
+      texture,
+      unit,
+      frame: gl.createFramebuffer(),
+      wide: 0,
+      tall: 0,
+    };
+  });
+  gl.activeTexture(gl.TEXTURE0);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.enableVertexAttribArray(drift);
+  let laid: Swarm | null = null;
+  return (
+    swarm: Swarm,
+    { size, shore, time, eye, span, moon, moonRest, words, name, poke }: SwarmView
+  ) => {
+    gl.useProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, points);
+    if (laid !== swarm) gl.bufferData(gl.ARRAY_BUFFER, swarmOf(swarm), gl.STATIC_DRAW);
+    laid = swarm;
+    gl.vertexAttribPointer(drift, 4, gl.FLOAT, false, 0, 0);
+    gl.uniform1f(uShore, shore);
+    gl.uniform1f(uTime, time);
+    gl.uniform1f(uEye, eye);
+    gl.uniform1f(uSpan, span);
+    gl.uniform3fv(uMoon, moon);
+    gl.uniform3fv(uMoonRest, moonRest);
+    gl.uniform1f(uWords, words);
+    gl.uniform2fv(uName, name);
+    gl.uniform3fv(uPoke, poke);
+    gl.clearColor(0, 0, 0, 0);
+    gl.enable(gl.BLEND);
+    for (const one of pictures) {
+      const wide = Math.ceil(size[0] / one.less);
+      const tall = Math.max(1, Math.round((size[1] * (1 - shore)) / one.less));
+      gl.bindFramebuffer(gl.FRAMEBUFFER, one.frame);
+      if (one.wide !== wide || one.tall !== tall) {
+        Object.assign(one, { wide, tall });
+        gl.activeTexture(one.unit);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, wide, tall, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        gl.framebufferTexture2D(
+          gl.FRAMEBUFFER,
+          gl.COLOR_ATTACHMENT0,
+          gl.TEXTURE_2D,
+          one.texture,
+          0
+        );
+        gl.activeTexture(gl.TEXTURE0);
+      }
+      gl.viewport(0, 0, wide, tall);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.uniform2f(uSize, size[0] / one.less, size[1] / one.less);
+      gl.drawArrays(gl.POINTS, 0, swarm.count);
+    }
+    gl.disable(gl.BLEND);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, size[0], size[1]);
+  };
+};
+
+/** How far the nearest lanterns slide aside, in section heights, when the viewer moves the pointer across. */
+const PARALLAX = 0.026;
 
 /** Set to false for the same night without a moon or its glitter. */
 const MOON = true;
@@ -818,6 +1155,8 @@ const MOON_PICTURE = "/images/moon.webp";
  */
 const NEAR_MOON_PICTURE = "/images/moon-near.webp";
 const GUESTS_PICTURE = "/images/moon-guests.webp";
+/** Plum branches in ink and red on mulberry paper, painted by scripts/paint_lantern.mjs. */
+const LANTERN_PICTURE = "/images/lantern-paper.webp";
 /** Seconds they stay before the moon goes back by itself. */
 const VISIT = 14;
 /**
@@ -851,8 +1190,14 @@ const PACE = 1.6;
 const CYCLE = 156 / PACE;
 /** They sway three times in that cycle. */
 const SWAY = (2 * Math.PI * 3) / 156;
-/** Seconds a lantern takes to light up or go out: longer, and it hangs there as a brown ghost. */
-const FADE = 3;
+/** Seconds a released lantern takes to go out when it has to make room for a new one. */
+const FADE = 1.6;
+/** Before lanterns go out they fly on for this long, until they are this small. At full size a fading one is a brown ghost. */
+const AWAY = { over: 15, size: 0.42, fade: 2.6 };
+/** How much smaller a lantern is, so many seconds before it is gone. Its last light shrinks to a spark. */
+const awaySize = (left: number) =>
+  (AWAY.size + (1 - AWAY.size) * ease(0, AWAY.over, left)) *
+  (0.35 + 0.65 * ease(0, 1.3 * AWAY.fade, left));
 
 /** A lantern let go by a visitor. It rises a little faster than a near one of the others. */
 interface Released {
@@ -868,6 +1213,8 @@ interface Released {
   seed: number;
   /** Which way the air carries it: -0.5 to 0.5. */
   breeze: number;
+  /** Where the viewer stood then: it slides aside from there. */
+  eye: number;
   /** Let go by the lake and not by a visitor. */
   own?: boolean;
 }
@@ -907,6 +1254,19 @@ const SPARKS_LIFE = 3.2;
 /** Seconds a touched tower takes to wake one storey, and stays awake. */
 const WAKE = { storey: 0.34, stay: 7, dim: 3 };
 /**
+ * Now and then someone goes up through one of them with a light, the pagoda and the pavilion
+ * in turn. Slower and dimmer than a touch: it is there to be noticed, not to call out.
+ * The first comes early, before most visitors scroll on.
+ */
+const OWN_WAKE = {
+  first: 3,
+  every: 45,
+  storey: 0.9,
+  stay: 10,
+  dim: 6,
+  light: 0.7,
+};
+/**
  * Now and then the lake lets one go itself, from the near water, on the left and on the
  * right in turn. It gives the water depth and shows visitors that they can do it too.
  * They share the cycle of the flights, evenly spread over it, so they were part of the same
@@ -916,8 +1276,8 @@ const WAKE = { storey: 0.34, stay: 7, dim: 3 };
  */
 const OWN = {
   desktop: [
-    [0.159, 0.4, 0.098],
-    [0.361, 0.4, -0.139],
+    [0.34, 0.4, 0.098],
+    [0.5, 0.4, -0.139],
   ],
   tablet: [
     [0.7, 0.4, -0.018],
@@ -949,6 +1309,7 @@ export function NightLake({
   const [lake, setLake] = useState<{
     gl: WebGLRenderingContext;
     program: WebGLProgram;
+    swarm: WebGLProgram;
   } | null>(null);
 
   useEffect(() => {
@@ -981,21 +1342,26 @@ export function NightLake({
         gl.compileShader(shader);
         return shader;
       };
-      const program = gl.createProgram()!;
-      gl.attachShader(program, compile(gl.VERTEX_SHADER, VERTEX));
-      gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FRAGMENT));
-      gl.linkProgram(program);
+      const build = (vertex: string, fragment: string) => {
+        const program = gl.createProgram()!;
+        gl.attachShader(program, compile(gl.VERTEX_SHADER, vertex));
+        gl.attachShader(program, compile(gl.FRAGMENT_SHADER, fragment));
+        gl.linkProgram(program);
+        return program;
+      };
+      const programs = [build(VERTEX, FRAGMENT), build(SWARM_VERTEX, SWARM_FRAGMENT)];
+      const [program, swarm] = programs;
       const check = () => {
         const waiting =
           parallel &&
           !gl.isContextLost() &&
-          !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR);
+          !programs.every((one) => gl.getProgramParameter(one, parallel.COMPLETION_STATUS_KHR));
         if (waiting) {
           rafId = requestAnimationFrame(check);
-        } else if (gl.getProgramParameter(program, gl.LINK_STATUS)) {
-          setLake({ gl, program });
+        } else if (programs.every((one) => gl.getProgramParameter(one, gl.LINK_STATUS))) {
+          setLake({ gl, program, swarm });
         } else {
-          console.error("Night lake:", gl.getProgramInfoLog(program));
+          console.error("Night lake:", ...programs.map((one) => gl.getProgramInfoLog(one)));
         }
       };
       check();
@@ -1021,14 +1387,14 @@ export function NightLake({
     const canvas = canvasRef.current;
     const host = canvas?.parentElement;
     if (!canvas || !host || !lake) return;
-    const { gl, program } = lake;
+    const { gl, program, swarm } = lake;
+    const drawSwarm = prepareSwarm(gl, swarm);
     gl.useProgram(program);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(
-      gl.ARRAY_BUFFER,
-      new Float32Array([-1, -1, 3, -1, -1, 3]),
-      gl.STATIC_DRAW
-    );
+    gl.uniform1i(gl.getUniformLocation(program, "swarm"), SWARM_UNIT);
+    gl.uniform1i(gl.getUniformLocation(program, "shimmer"), SWARM_UNIT + 1);
+    const triangle = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, triangle);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     const corner = gl.getAttribLocation(program, "corner");
     gl.enableVertexAttribArray(corner);
     gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
@@ -1046,7 +1412,7 @@ export function NightLake({
     const uPavilion = at("pavilion");
     const uPagodaLamps = at("pagodaLamps");
     const uPavilionLamps = at("pavilionLamps");
-    const uReleased = at("released");
+    const uAir = at("air");
     const uSparks = at("sparks");
     const uSparking = at("sparking");
     const uAfloat = at("afloat");
@@ -1056,6 +1422,7 @@ export function NightLake({
     const uWarmth = at("warmth");
     const uStray = at("stray");
     const uSettled = at("settled");
+    const uPainted = at("painted");
     // Only a scene that follows other content has to fade into it at the top
     gl.uniform1f(at("ceiling"), headlineRef ? 0.5 : 0.95);
     gl.uniform4f(uBox, 0, 0, 0, 0);
@@ -1064,37 +1431,61 @@ export function NightLake({
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texImage2D(
-      gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE,
-      new Uint8Array(4)
-    );
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
     // The moon stays a plain disc until its picture has loaded
     gl.uniform1i(at("moonFace"), 1);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     gl.texImage2D(
-      gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE,
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA,
+      1,
+      1,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
       new Uint8Array([212, 210, 205, 255])
     );
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.uniform1i(at("moonGuests"), 2);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    // So do the lanterns keep plain paper
+    gl.uniform1i(at("painting"), 3);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     gl.texImage2D(
-      gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE,
-      new Uint8Array(4)
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA,
+      1,
+      1,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      new Uint8Array([255, 255, 255, 255])
     );
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.activeTexture(gl.TEXTURE0);
+    /** When the painting on the lanterns had loaded: it comes into view within a second. */
+    let paintedAt = Infinity;
 
     // The lake moves gently enough to go on. Only the moon must not rush at the viewer
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const touchOnly = window.matchMedia("(hover: none)").matches;
-    const positions = new Float32Array(MAX_LANTERNS * 4);
+    /** Those of the sky and those let go, in the one list the shader goes through. */
+    const places = new Float32Array(MAX_ALL * 4);
+    const airs = new Float32Array(MAX_ALL);
+    const positions = places.subarray(0, MAX_LANTERNS * 4);
+    const airAt = airs.subarray(0, MAX_LANTERNS);
     let width = 1;
     let height = 1;
     let waterline = shore;
-    // Half width and top of the name, which lanterns stay out of
+    // Half width and top of the name: the towers, the near moon and the lake's own
+    // lanterns keep clear of it
     let nameHalf = 0;
     let nameTop = 0;
     // Where the towers stand and how wide they are to each side
@@ -1109,9 +1500,15 @@ export function NightLake({
 
     // What visitors do: lanterns let go, rings on the water, a closer look at the moon
     const slots: (Released | null)[] = Array(MAX_RELEASED).fill(null);
-    const releasedAt = new Float32Array(MAX_RELEASED * 4);
+    const releasedAt = places.subarray(MAX_LANTERNS * 4);
+    const releasedAir = airs.subarray(MAX_LANTERNS);
     const afloat = new Float32Array(MAX_RELEASED);
-    const drops: { x: number; depth: number; born: number; strength: number }[] = [];
+    const drops: {
+      x: number;
+      depth: number;
+      born: number;
+      strength: number;
+    }[] = [];
     const ringsAt = new Float32Array(MAX_RINGS * 4);
     let releases = 0;
     let moonWanted = false;
@@ -1121,6 +1518,12 @@ export function NightLake({
     let visitLeft = 0;
     let moonFound = false;
     let overMoon = false;
+    /** Where the viewer stands, from -1 to 1 across, and where the pointer draws them. */
+    let eye = 0;
+    let eyeWanted = 0;
+    /** Between the two, so that the slide starts as softly as it ends. */
+    let eyeLeaning = 0;
+    const slide = (far: number, since = 0) => (since - eye) * PARALLAX * (1 - 0.5 * far);
     /** Touched, but its pictures are still on their way. */
     let opening = false;
     let warmth = 0;
@@ -1130,10 +1533,22 @@ export function NightLake({
     let visiting = false;
     /** When each lantern was last touched, by place in the flights or by seed. */
     const flares = new Map<number, Flare>();
-    const sparks: { x: number; y: number; z: number; born: number }[] = [];
+    const sparks: {
+      x: number;
+      y: number;
+      z: number;
+      born: number;
+      far: number;
+      eye: number;
+    }[] = [];
     const sparksAt = new Float32Array(MAX_SPARKS * 4);
-    /** When the pagoda and the pavilion were last touched. */
-    const wokenAt = [-Infinity, -Infinity];
+    /** When the pagoda and the pavilion last woke, by themselves or touched, and how brightly they burn. */
+    const woken = [0, 1].map(() => ({
+      at: -Infinity,
+      by: WAKE as typeof WAKE & { light?: number },
+      light: 0,
+    }));
+    let ownWakes = 0;
     const heatOf = (id: number) => 1 + (flares.get(id)?.heat ?? 0);
     const liftOf = (id: number) => flares.get(id)?.lift ?? 0;
     const touchLantern = (id: number, [x, y, z]: Float32Array) => {
@@ -1142,7 +1557,9 @@ export function NightLake({
       // Quick touches of the same one would pile up its sparks
       if (calm || (now && clock - now.born < 0.5)) return;
       if (sparks.length === MAX_SPARKS) sparks.shift();
-      sparks.push({ x, y, z, born: clock });
+      const far =
+        id < MAX_LANTERNS ? airAt[id] : releasedAir[slots.findIndex((one) => one?.seed === id)];
+      sparks.push({ x, y, z, born: clock, far, eye });
     };
     const burn = (dt: number) => {
       flares.forEach((one, id) => {
@@ -1156,15 +1573,25 @@ export function NightLake({
       });
       while (sparks.length && clock - sparks[0].born > SPARKS_LIFE) sparks.shift();
     };
+    const tendLamps = (dt: number) => {
+      if (!calm && clock > OWN_WAKE.first + ownWakes * OWN_WAKE.every) {
+        const one = woken[ownWakes++ % 2];
+        if (one.light < 0.01) Object.assign(one, { at: clock, by: OWN_WAKE });
+      }
+      woken.forEach((one) => {
+        const { stay, dim, light = 1 } = one.by;
+        const wanted = light * (1 - ease(stay, stay + dim, clock - one.at));
+        one.light += (wanted - one.light) * Math.min(1, dt * 9);
+      });
+    };
     const lampsOf = (tower: number): [number, number] => {
-      const age = clock - wokenAt[tower];
-      return [
-        Math.min(6, age / WAKE.storey),
-        1 - ease(WAKE.stay, WAKE.stay + WAKE.dim, age),
-      ];
+      const { at, by, light } = woken[tower];
+      return [Math.min(6, (clock - at) / by.storey), light];
     };
     /** Where the moon is now: x, y, radius. */
     let moonNow = [0, 0, 0];
+    /** Where the sky was last touched: the distant lanterns around it flare up. */
+    let poked = { x: 0, y: 0, born: -1000 };
 
     /** While the moon is near, lanterns pass around it and not over its guests. */
     const moonSides = new Map<number, number>();
@@ -1188,6 +1615,9 @@ export function NightLake({
       return Math.max(-edge, Math.min(edge, moved));
     };
 
+    /** Draws the valley closer together on a narrow screen. */
+    const spanOf = () => Math.max(1, Math.min(2.4, (1.1 * height) / width));
+
     const placeReleased = () => {
       const halfWidth = width / height / 2;
       const sky = 1 - waterline;
@@ -1203,13 +1633,16 @@ export function NightLake({
         // little of the near water, and all of them would start out small there
         const base = width < 640 ? 0.044 : 0.021;
         const near = (base + 0.075 * one.from) * small * (0.92 + 0.16 * chance(one.seed));
-        const z = near + ((headlineRef ? 0.026 : 0.033) * small - near) * ease(0, 1, lift);
+        const left = RELEASED_LIFE - age;
+        const z =
+          (near + ((headlineRef ? 0.026 : 0.033) * small - near) * ease(0, 1, lift)) *
+          awaySize(left);
         const top = sky * (0.6 + 0.27 * chance(one.seed + 7));
         const y = -g + z * 0.93 + lift * top;
         // It passes behind the letters at full strength: dimmed, it is a brown ghost
         const light =
           ease(0, 1.1, age) *
-          (1 - ease(RELEASED_LIFE - FADE, RELEASED_LIFE, age)) *
+          ease(0, 0.7 * AWAY.fade, left) *
           (one.leaving === null ? 1 : 1 - ease(0, FADE, clock - one.leaving));
         const flicker =
           1 +
@@ -1218,7 +1651,12 @@ export function NightLake({
         // The section may have become narrower
         const edge = Math.max(0, halfWidth - z * 0.9);
         one.x = Math.max(-edge, Math.min(edge, one.x));
-        const x = one.x + Math.sin(clock * 0.35 + one.seed * 2.4) * z * 0.12 * Math.min(1, q * 8);
+        const far = ease(0, 1, lift);
+        // Not while it still lies on the water, which does not slide
+        const x =
+          one.x +
+          Math.sin(clock * 0.35 + one.seed * 2.4) * z * 0.12 * Math.min(1, q * 8) +
+          slide(far, one.eye) * ease(1, 7, age);
         releasedAt.set(
           [
             aroundMoon(one.seed, x, y, z),
@@ -1229,6 +1667,7 @@ export function NightLake({
           i * 4
         );
         afloat[i] = g;
+        releasedAir[i] = far;
         if (age > RELEASED_LIFE || (one.leaving !== null && clock > one.leaving + FADE))
           slots[i] = null;
       });
@@ -1259,19 +1698,15 @@ export function NightLake({
         const breeze = one.breeze * 0.006;
         // A lantern goes up, not along: the wind leans its path, a little more to part
         // two of them. Near the water it hardly rises yet, and would slide off sideways
-        const rising =
-          one.height === null ? 0 : Math.max(0, (y - one.height) / dt);
+        const rising = one.height === null ? 0 : Math.max(0, (y - one.height) / dt);
         one.height = y;
-        const lean = (wanted: number, most: number) =>
-          Math.max(-most, Math.min(most, wanted));
+        const lean = (wanted: number, most: number) => Math.max(-most, Math.min(most, wanted));
         let wanted = lean(push * 0.08, 0.004 + 1.5 * rising) + breeze;
         // The closing words and links stand in the middle: it leans away from them, and
         // passes behind them if it was let go right below
         const words = headlineRef ? 0 : (width < 640 ? 125 : 270) / height + 0.7 * z;
         const inside = words - Math.abs(x);
-        if (inside > 0)
-          wanted +=
-            (x < 0 ? -1 : 1) * lean(0.012 + inside, 0.3 * rising);
+        if (inside > 0) wanted += (x < 0 ? -1 : 1) * lean(0.012 + inside, 0.3 * rising);
         one.speed += (wanted - one.speed) * Math.min(1, dt * 1.6);
         one.x += one.speed * dt;
       });
@@ -1295,9 +1730,18 @@ export function NightLake({
     const advance = (dt: number) => {
       steer(dt);
       burn(dt);
+      tendLamps(dt);
+      eyeLeaning += (eyeWanted - eyeLeaning) * Math.min(1, dt * 3);
+      eye += (eyeLeaning - eye) * Math.min(1, dt * 3);
       const open = moonWanted && moonReady;
-      moonNear = Math.max(0, Math.min(1, moonNear + (open ? dt / (calm ? 1.4 : 1.9) : guests < 0.4 ? -dt / 2.4 : 0)));
-      guests = Math.max(0, Math.min(1, guests + (open ? (moonNear > 0.5 ? dt / 1.3 : 0) : -dt / 1.1)));
+      moonNear = Math.max(
+        0,
+        Math.min(1, moonNear + (open ? dt / (calm ? 1.4 : 1.9) : guests < 0.4 ? -dt / 2.4 : 0))
+      );
+      guests = Math.max(
+        0,
+        Math.min(1, guests + (open ? (moonNear > 0.5 ? dt / 1.3 : 0) : -dt / 1.1))
+      );
       if (guests === 1) {
         visitLeft -= dt;
         if (visitLeft <= 0) moonWanted = false;
@@ -1309,7 +1753,11 @@ export function NightLake({
         const [x, y, radius] = moonWhen(1);
         onVisit?.(
           inView
-            ? { x: x * height, y: (1 - waterline - y) * height, radius: radius * height }
+            ? {
+                x: x * height,
+                y: (1 - waterline - y) * height,
+                radius: radius * height,
+              }
             : null
         );
       }
@@ -1355,8 +1803,7 @@ export function NightLake({
         Math.sign(aside) * 0.012 * carried;
       const py = from - (from + depth) * sunk;
       const turn = 2 + strays + 9 * (t - Math.pow(t, 4) / 5) + 0.5 * carried;
-      const light =
-        ease(0, 1.2, age) * (1 - ease(STRAY.fall + 1.6, STRAY.fall + STRAY.rest, age));
+      const light = ease(0, 1.2, age) * (1 - ease(STRAY.fall + 1.6, STRAY.fall + STRAY.rest, age));
       gl.uniform4f(uStray, px, py, turn, light);
       gl.uniform2f(uSettled, ease(STRAY.fall - 0.7, STRAY.fall + 0.25, age), -depth);
       if (t === 1 && !strayLanded) {
@@ -1376,53 +1823,75 @@ export function NightLake({
       const sky = 1 - waterline;
       const phone = width < 640;
       const narrow = headlineRef ? (phone ? PHONE_FLIGHTS : TABLET_FLIGHTS) : CLOSING_FLIGHTS;
-      const flights = width < 1200 ? narrow : FLIGHTS;
+      const { period, paths } = width < 1200 ? narrow : FLIGHTS;
       // The closing lake is lower, and its lanterns would come out smaller than the hero's
       const small = Math.min(1, 0.64 + halfWidth * 0.45) * (headlineRef ? 1 : 1.3);
-      let i = 0;
-      flights.forEach(({ period, size, vary, climb, paths }, flight) => {
-        paths.forEach(([from, to, start], n) => {
-          const seed = flight * 20 + n + 1;
-          const rise = ((clock * PACE) / period + start) % 1;
-          const grown = size[0] + (size[1] - size[0]) * Math.pow(rise, 0.75);
-          const z = grown * small * (1 - vary + 2 * vary * chance(seed + 40));
-          const y = 0.012 + z + rise * ((sky - 0.14) * climb - z);
-          const lane = from + (to - from) * ease(0.2, 0.95, rise);
-          let x =
-            lane * halfWidth + Math.sin(clock * PACE * SWAY + seed * 2.4) * z * 0.35;
-          // In front of a tower a lantern looks stuck to it: the lanes part around
-          // one, each lantern keeping to the side it set out on
-          for (const tower of towers) {
-            const reach = Math.min(0.14, halfWidth - Math.abs(tower.x) - 0.012);
-            const gap = Math.min(reach, tower.half + 0.7 * z + 0.004);
-            const side = from * halfWidth < tower.x ? -1 : 1;
-            const off = Math.max(0, side * (x - tower.x));
-            if (off < reach) x = tower.x + side * (gap + off * (1 - gap / reach));
-          }
-          const fade = (FADE * PACE) / period;
-          const climbing = ((sky - 0.14) * climb - z) * fade;
-          const behindName =
-            1 - ease(0, 0.06, Math.abs(x) - z * 0.6 - nameHalf);
-          const clear = ease(nameTop, nameTop + climbing, y - z);
-          // The closing words stand in the middle, and lanterns fade beside them
-          const words = headlineRef || phone ? 1 : ease(260, 330, Math.abs(x) * height);
-          const light =
-            words *
-            ease(0, fade, rise) *
-            (1 - ease(0.98 - fade, 0.98, rise)) *
-            (1 - behindName * (1 - clear));
-          const flicker =
-            1 +
-            Math.sin(clock * (1.7 + chance(seed + 9)) + seed * 7) * 0.05 +
-            Math.sin(clock * (5.1 + chance(seed + 3)) + seed * 3) * 0.025;
-          positions.set(
-            [aroundMoon(i, x, y, z), y + z * liftOf(i), z, light * flicker * heatOf(i)],
-            i * 4
+      paths.forEach(([from, to, start, away], i) => {
+        const close = away < 0 && headlineRef;
+        const far = close ? away : Math.max(0, away);
+        const seed = i + 1;
+        const between = (near: number, distant: number) => near + (distant - near) * far;
+        const climb = close ? CLOSE.climb : between(NEAR.climb, FAR.climb);
+        // At the closing lake those two would run into their neighbours: they set out later
+        const later = away < 0 && !headlineRef ? 0.26 : 0;
+        const rise = ((clock * PACE) / period + start + later) % 1;
+        const low = close ? CLOSE.size[0] : between(NEAR.size[0], FAR.size[0]);
+        const high = close ? CLOSE.size[1] : between(NEAR.size[1], FAR.size[1]);
+        const cycle = period / PACE;
+        const left = (0.98 - rise) * cycle;
+        const full = (low + (high - low) * Math.pow(rise, 0.75)) * small;
+        const lane = from + (to - from) * ease(0.2, 0.95, rise);
+        // Where the name fills the width, it is let go on the slope above the letters
+        const behind =
+          headlineRef &&
+          width < 1200 &&
+          Math.min(Math.abs(from), Math.abs(to)) * halfWidth < nameHalf + 0.75 * full;
+        const foot = behind ? nameTop + 0.014 : 0.012;
+        const z =
+          full *
+          (close ? 1 : awaySize(left)) *
+          // It lights up as a spark and opens: at full size, half lit, it is a dark ghost
+          (close ? 1 : 0.25 + 0.75 * ease(0, behind ? 7 : 5, rise * cycle));
+        const y = foot + z + rise * ((sky - 0.14) * climb - full - foot + 0.012);
+        let x = lane * halfWidth + Math.sin(clock * PACE * SWAY + seed * 2.4) * z * 0.35;
+        // In front of a tower a lantern looks stuck to it: the lanes part around
+        // one, each lantern keeping to the side it set out on
+        for (const tower of towers) {
+          const reach = Math.min(0.14, halfWidth - Math.abs(tower.x) - 0.012);
+          const gap = Math.min(
+            reach,
+            tower.half + 0.7 * z + 0.004 + 0.5 * PARALLAX * (1 - 0.5 * far)
           );
-          i++;
-        });
+          const side = from * halfWidth < tower.x ? -1 : 1;
+          const off = Math.max(0, side * (x - tower.x));
+          if (off < reach) x = tower.x + side * (gap + off * (1 - gap / reach));
+        }
+        const edge = halfWidth - 0.7 * z;
+        x = close
+          ? Math.sign(from) *
+              (halfWidth +
+                z * (1.1 - 1.45 * ease(0, 0.35, rise) + 2 * ease(sky - 0.13, sky - 0.03, y + z))) +
+            slide(far)
+          : Math.max(-edge, Math.min(edge, x + slide(far)));
+        // The closing words stand in the middle: a lane that comes near them stays empty.
+        // Fading beside them, a lantern hung there half lit for a minute
+        const inner = Math.min(Math.abs(from), Math.abs(to)) * halfWidth * height;
+        const words = headlineRef || phone || inner > 265 ? 1 : 0;
+        // They light up at the water and pass behind the name at full strength: one that
+        // lights up above it hangs there as a dark ghost
+        const light =
+          words * ease(0, 0.8, rise * cycle) * (close ? 1 : ease(0, 0.7 * AWAY.fade, left));
+        const flicker =
+          1 +
+          Math.sin(clock * (1.7 + chance(seed + 9)) + seed * 7) * 0.05 +
+          Math.sin(clock * (5.1 + chance(seed + 3)) + seed * 3) * 0.025;
+        positions.set(
+          [aroundMoon(i, x, y, z), y + z * liftOf(i), z, light * flicker * heatOf(i)],
+          i * 4
+        );
+        airAt[i] = far;
       });
-      positions.fill(0, i * 4);
+      positions.fill(0, paths.length * 4);
       placeReleased();
       placeStray();
       ringsAt.fill(0);
@@ -1430,17 +1899,45 @@ export function NightLake({
         ringsAt.set([x, depth, clock - born, strength], n * 4)
       );
       sparksAt.fill(0);
-      sparks.forEach(({ x, y, z, born }, n) => sparksAt.set([x, y, z, clock - born], n * 4));
+      sparks.forEach(({ x, y, z, born, far, eye: then }, n) =>
+        sparksAt.set([x + slide(far, then), y, z, clock - born], n * 4)
+      );
       gl.uniform4fv(uSparks, sparksAt);
       gl.uniform1f(uSparking, sparks.length);
-      gl.uniform4fv(uReleased, releasedAt);
       gl.uniform1fv(uAfloat, afloat);
       gl.uniform4fv(uRings, ringsAt);
       gl.uniform2f(uTouched, slots.some(Boolean) ? 1 : 0, drops.length);
       gl.uniform2f(uPagodaLamps, ...lampsOf(0));
       gl.uniform2f(uPavilionLamps, ...lampsOf(1));
       gl.uniform1f(uTime, clock);
-      gl.uniform4fv(uLanterns, positions);
+      gl.uniform1f(uPainted, ease(0, 1, clock - paintedAt));
+      gl.uniform4fv(uLanterns, places);
+      gl.uniform1fv(uAir, airs);
+      // The distant ones first, into a picture of their own
+      const swarm = headlineRef
+        ? phone
+          ? SWARM.phone
+          : width < 1200
+            ? SWARM.tablet
+            : SWARM.desktop
+        : phone
+          ? SWARM.closingPhone
+          : SWARM.closing;
+      drawSwarm(swarm, {
+        size: [canvas.width, canvas.height],
+        shore: waterline,
+        time: clock,
+        eye,
+        span: spanOf(),
+        moon: moonNow,
+        moonRest: moonWhen(0),
+        words: headlineRef ? 0 : 285 / height,
+        name: [nameHalf, nameTop],
+        poke: [poked.x, poked.y, flame(clock - poked.born)],
+      });
+      gl.useProgram(program);
+      gl.bindBuffer(gl.ARRAY_BUFFER, triangle);
+      gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
 
@@ -1480,10 +1977,7 @@ export function NightLake({
       // Measured by its ink, since swashes reach beyond the letters' own boxes
       lettering();
       const font = ctx.measureText(text);
-      const inkHalf = Math.max(
-        font.actualBoundingBoxLeft,
-        font.actualBoundingBoxRight
-      );
+      const inkHalf = Math.max(font.actualBoundingBoxLeft, font.actualBoundingBoxRight);
       const inkTop = font.actualBoundingBoxAscent;
       const boxWidth = 2 * inkHalf + fontSize * 0.1;
       const boxHeight = inkTop + fontSize * 0.05;
@@ -1493,25 +1987,13 @@ export function NightLake({
       ctx.scale(sheet.width / boxWidth, sheet.height / boxHeight);
       lettering();
       ctx.fillText(text, boxWidth / 2, boxHeight);
-      gl.texImage2D(
-        gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sheet
-      );
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sheet);
       gl.generateMipmap(gl.TEXTURE_2D);
-      gl.texParameteri(
-        gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR
-      );
-      gl.uniform4f(
-        uBox,
-        -boxWidth / 2 / height,
-        0,
-        boxWidth / height,
-        boxHeight / height
-      );
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.uniform4f(uBox, -boxWidth / 2 / height, 0, boxWidth / height, boxHeight / height);
       // The letters stand in the water at their baseline, not at the box's edge
       const baseline =
-        (headline.offsetHeight +
-          font.fontBoundingBoxDescent -
-          font.fontBoundingBoxAscent) / 2;
+        (headline.offsetHeight + font.fontBoundingBoxDescent - font.fontBoundingBoxAscent) / 2;
       nameHalf = inkHalf / height;
       nameTop = inkTop / height;
       waterline = shore + Math.max(0, baseline || 0) / height;
@@ -1527,20 +2009,24 @@ export function NightLake({
           gl.activeTexture(unit);
           // Colours next to a clear edge must not bleed into it
           gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-          gl.texImage2D(
-            gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, picture
-          );
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, picture);
           gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
           gl.generateMipmap(gl.TEXTURE_2D);
-          gl.texParameteri(
-            gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR
-          );
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
           gl.activeTexture(gl.TEXTURE0);
           resolve();
         };
         picture.src = source;
       });
     if (MOON && headlineRef) show(MOON_PICTURE, gl.TEXTURE1).then(wake, () => {});
+
+    show(LANTERN_PICTURE, gl.TEXTURE3).then(
+      () => {
+        paintedAt = clock;
+        wake();
+      },
+      () => {}
+    );
 
     let nearMoon: Promise<void> | null = null;
     let failedAt = -Infinity;
@@ -1598,8 +2084,7 @@ export function NightLake({
           Math.abs(releasedAt[i * 4 + 1] + depth) < 2.6 * releasedAt[i * 4 + 2]
       );
     const release = (x: number, depth: number) => {
-      const oldest = (some: Released[]) =>
-        some.reduce((a, b) => (b.born < a.born ? b : a));
+      const oldest = (some: Released[]) => some.reduce((a, b) => (b.born < a.born ? b : a));
       const all = slots.filter((one) => one !== null);
       const up = all.filter((one) => one.leaving === null && !one.own);
       if (up.length >= (width < 640 ? 5 : 10)) {
@@ -1618,6 +2103,7 @@ export function NightLake({
         from: depth,
         seed,
         breeze: chance(seed + 5) - 0.5,
+        eye,
       };
       wake();
     };
@@ -1646,6 +2132,7 @@ export function NightLake({
           from: waterline * depth,
           seed: 100 + n,
           breeze,
+          eye,
           own: true,
         };
       ownNext = (turn + 1) * every - OWN_BEFORE;
@@ -1705,8 +2192,8 @@ export function NightLake({
         lanternAt: lanternAt as Float32Array | null,
         tower,
         onWater: !link && y < -0.012,
-        onMoon:
-          !link && moonNow[2] > 0 && Math.hypot(x - moonNow[0], y - moonNow[1]) < reach,
+        inSky: !link && y > nameTop + 0.02,
+        onMoon: !link && moonNow[2] > 0 && Math.hypot(x - moonNow[0], y - moonNow[1]) < reach,
       };
     };
     const onClick = (event: MouseEvent) => {
@@ -1717,8 +2204,13 @@ export function NightLake({
       else if (spot.lantern !== null) touchLantern(spot.lantern, spot.lanternAt!);
       else if (spot.tower >= 0) {
         // Still awake, it does not start again from the ground
-        const awake = clock - wokenAt[spot.tower] < WAKE.stay + WAKE.dim;
-        wokenAt[spot.tower] = awake ? clock - 6 * WAKE.storey : clock;
+        const one = woken[spot.tower];
+        Object.assign(one, {
+          at: one.light > 0.05 ? clock - 6 * WAKE.storey : clock,
+          by: WAKE,
+        });
+      } else if (spot.inSky) {
+        poked = { x: spot.x, y: -spot.depth, born: clock };
       } else if (spot.onWater) {
         const depth = Math.min(spot.depth, waterline * 0.94);
         // On a phone the rings are small, and need more of a push to be seen
@@ -1737,12 +2229,15 @@ export function NightLake({
     let trail = { x: 0, depth: 0, clock: -1 };
     const onPointerMove = (event: PointerEvent) => {
       const spot = spotOf(event);
-      host.style.cursor = 
-        spot.onMoon || spot.onWater || spot.lantern !== null || spot.tower >= 0
-          ? "pointer"
-          : "";
+      host.style.cursor =
+        spot.onMoon || spot.onWater || spot.lantern !== null || spot.tower >= 0 ? "pointer" : "";
       // A finger does not hover, and would leave the moon lit
       overMoon = spot.onMoon && event.pointerType !== "touch";
+      // Near lanterns slide past the far ones, as when one leans aside to look. A hand that
+      // plays with the water leaves them alone
+      if (spot.depth >= 0) eyeWanted = eyeLeaning;
+      else if (!calm && event.pointerType !== "touch")
+        eyeWanted = Math.max(-1, Math.min(1, spot.x / (width / height / 2)));
       if (spot.onMoon && performance.now() - failedAt > 10000) fetchNearMoon();
       if (!spot.onWater) return;
       // The hand trails in the water: a small ring for every stretch it covers
@@ -1810,7 +2305,7 @@ export function NightLake({
       landmarks = [pagoda, pavilion]
         .filter(([, , tall]) => tall > 0)
         .map(([x, foot, tall]) => [x, foot + tall / 2, tall * 0.6]);
-      gl.uniform1f(uSpan, Math.max(1, Math.min(2.4, (1.1 * height) / width)));
+      gl.uniform1f(uSpan, spanOf());
       paint();
       canvas.style.opacity = "1";
       wake();

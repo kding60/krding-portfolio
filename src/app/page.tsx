@@ -274,7 +274,7 @@ export default function PortfolioPage() {
           >
             <h1
               ref={nameRef}
-              className="hero-name font-signature font-normal text-ink whitespace-nowrap text-[clamp(5rem,min(25vw,29svh),17rem)] leading-[0.8]"
+              className="hero-name font-signature font-normal text-ink whitespace-nowrap text-[clamp(5rem,min(25vw,29svh),17rem)] sm:text-[clamp(5rem,min(20vw,23svh),13.5rem)] leading-[0.8]"
             >
               Kevin Ding
             </h1>
@@ -283,10 +283,6 @@ export default function PortfolioPage() {
             <p className="hero-intro text-lg sm:text-[1.375rem] leading-[1.45] text-ink">
               <span className="block text-balance">
                 I’m a software engineer at Amazon Prime Video.
-              </span>
-              {/* Quieter than the job, which is what most visitors came to see */}
-              <span className="block mt-2.5 sm:mt-2 text-balance text-base sm:text-[1.1875rem] text-inkMuted">
-                Outside of work, I’m usually cooking, working&nbsp;out or building an app I wish existed.
               </span>
             </p>
             {/* A phone's header has no room for these */}
