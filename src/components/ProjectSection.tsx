@@ -1,5 +1,12 @@
-import React from "react";
+import dynamic from "next/dynamic";
+import React, { useState } from "react";
 import { smallerShots, type Project, type Shot } from "@/lib/projects";
+
+// Only fetched when a visitor opens it
+const MazeStage = dynamic(
+  () => import("./MazeStage").then((module) => module.MazeStage),
+  { ssr: false }
+);
 
 interface ProjectSectionProps {
   project: Project;
@@ -9,15 +16,18 @@ interface ProjectSectionProps {
 }
 
 function ShotTabs({ project, activeIdx, onSelect }: ProjectSectionProps) {
-  const { id, name, shots } = project;
+  const { id, name, shots, maze } = project;
+  const tabs = maze ? [...shots, { id: "maze", label: maze.label }] : shots;
   return (
     <div
       role="tablist"
-      aria-label={`${name} screenshots`}
-      className="flex flex-wrap sm:shrink-0 gap-x-5 sm:gap-x-8 text-[15px]"
+      aria-label={maze ? `${name} screenshots and maze` : `${name} screenshots`}
+      className="flex flex-wrap items-center sm:shrink-0 gap-x-5 sm:gap-x-8 gap-y-2 text-[15px]"
     >
-      {shots.map((shot, idx) => {
+      {tabs.map((shot, idx) => {
         const active = idx === activeIdx;
+        // The maze is there to be played, so it looks like a button until it is open
+        const play = shot.id === "maze";
         return (
           <button
             key={shot.id}
@@ -32,16 +42,27 @@ function ShotTabs({ project, activeIdx, onSelect }: ProjectSectionProps) {
               if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
               e.preventDefault();
               const step = e.key === "ArrowRight" ? 1 : -1;
-              const next = (idx + step + shots.length) % shots.length;
+              const next = (idx + step + tabs.length) % tabs.length;
               onSelect(next);
-              document.getElementById(`${id}-tab-${shots[next].id}`)?.focus();
+              document.getElementById(`${id}-tab-${tabs[next].id}`)?.focus();
             }}
-            className={`py-2 border-b-2 whitespace-nowrap transition-colors ${
-              active
-                ? "border-lantern text-ink"
-                : "border-transparent text-inkMuted hover:text-ink"
+            className={`py-2 whitespace-nowrap transition-colors ${
+              play
+                ? `flex items-center gap-2.5 px-5 rounded-full border-2 border-lantern font-medium ${
+                    active ? "text-ink" : "bg-lantern text-ground hover:bg-ink hover:border-ink"
+                  }`
+                : `border-b-2 ${
+                    active
+                      ? "border-lantern text-ink"
+                      : "border-transparent text-inkMuted hover:text-ink"
+                  }`
             }`}
           >
+            {play && (
+              <svg viewBox="0 0 12 14" aria-hidden="true" className="h-3 fill-current">
+                <path d="M0 0L12 7L0 14Z" />
+              </svg>
+            )}
             {shot.label}
           </button>
         );
@@ -99,48 +120,54 @@ function drawnWidth({ width, height }: Shot, full: boolean) {
 }
 
 function ShotStage(props: ProjectSectionProps) {
-  const { project, activeIdx, onExpand } = props;
-  const shot = project.shots[activeIdx];
+  const { project, activeIdx, onSelect, onExpand } = props;
+  // Past the last screenshot comes the maze
+  const shot: Shot | undefined = project.shots[activeIdx];
+  const [note, setNote] = useState<React.ReactNode>(null);
   const full = project.layout === "full";
   return (
     <>
       <div
         id={`${project.id}-panel`}
         role="tabpanel"
-        aria-labelledby={`${project.id}-tab-${shot.id}`}
+        aria-labelledby={`${project.id}-tab-${shot?.id ?? "maze"}`}
         style={{ "--glow": project.glow } as React.CSSProperties}
-        className={`rounded-stage stage-glow overflow-hidden ${project.stage} ${
+        className={`relative rounded-stage stage-glow overflow-hidden ${project.stage} ${
           full ? "aspect-[16/9]" : "aspect-[5/4] sm:aspect-[16/10]"
         }`}
       >
-        <button
-          type="button"
-          onClick={() => onExpand(activeIdx)}
-          aria-label={`Enlarge: ${shot.label}`}
-          className={`w-full h-full flex items-center justify-center cursor-zoom-in ${
-            full ? "" : "p-[4%]"
-          }`}
-        >
-          <img
-            key={shot.id}
-            sizes={drawnWidth(shot, full)}
-            srcSet={smallerShots(shot)}
-            src={shot.src}
-            alt={shot.alt}
-            width={shot.width}
-            height={shot.height}
-            loading="lazy"
-            className={
-              full
-                ? "shot-enter w-full h-full object-cover"
-                : "shot-enter w-auto h-auto max-w-full max-h-full rounded-[10px] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.6)]"
-            }
-          />
-        </button>
+        {shot ? (
+          <button
+            type="button"
+            onClick={() => onExpand(activeIdx)}
+            aria-label={`Enlarge: ${shot.label}`}
+            className={`w-full h-full flex items-center justify-center cursor-zoom-in ${
+              full ? "" : "p-[4%]"
+            }`}
+          >
+            <img
+              key={shot.id}
+              sizes={drawnWidth(shot, full)}
+              srcSet={smallerShots(shot)}
+              src={shot.src}
+              alt={shot.alt}
+              width={shot.width}
+              height={shot.height}
+              loading="lazy"
+              className={
+                full
+                  ? "shot-enter w-full h-full object-cover"
+                  : "shot-enter w-auto h-auto max-w-full max-h-full rounded-[10px] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.6)]"
+              }
+            />
+          </button>
+        ) : (
+          <MazeStage onNote={setNote} />
+        )}
       </div>
       <div className="mt-4 flex flex-col sm:flex-row sm:items-baseline justify-between gap-x-10 gap-y-3">
         <ShotTabs {...props} />
-        <p className="text-[15px] text-inkMuted sm:text-right">{shot.caption}</p>
+        <p className="text-[15px] text-inkMuted sm:text-right">{shot ? shot.caption : note}</p>
       </div>
     </>
   );

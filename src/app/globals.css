@@ -8,6 +8,13 @@ html {
   scrollbar-color: #25304a #060a13;
 }
 
+/* No paragraph ends in a line of one short word */
+p,
+li,
+dd {
+  text-wrap: pretty;
+}
+
 *:focus-visible {
   outline: 2px solid #e8b777;
   outline-offset: 4px;
@@ -29,13 +36,15 @@ html {
     position: relative;
     isolation: isolate;
     overflow-x: clip;
-    background: url("/images/stars.svg") top center;
+    /* The ground again: the moons beside Experience add their light to it */
+    background: #060a13 url("/images/stars.svg") top center;
   }
   .moonlit {
     --beside: 36vw;
     position: relative;
   }
-  .moonlit:nth-of-type(even):not(#experience) {
+  #experience,
+  article.moonlit:nth-of-type(even) {
     --beside: -34vw;
   }
   .moonlit::before {
@@ -51,8 +60,12 @@ html {
     background: radial-gradient(closest-side, rgb(44 72 128 / 0.3), transparent);
   }
   /* The first one starts below the lake, which has its own light */
-  .moonlit:first-child::before {
+  #experience::before {
     top: 0;
+  }
+  /* The last one ends above the closing lake, which would cut it off */
+  main > .moonlit:last-child::before {
+    top: -400px;
   }
   .stage-glow {
     box-shadow: 0 0 clamp(90px, 16vw, 240px) clamp(10px, 3vw, 50px) var(--glow);
@@ -63,6 +76,22 @@ html {
   .touchable {
     touch-action: pan-y pinch-zoom;
     -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* The names of the moon's guests, once they are in view */
+.moon-names {
+  animation: arrive 600ms ease-out backwards;
+}
+
+/* The maze's route, as the game draws it: 8 on and 6 off, 28 units a second */
+.march {
+  stroke-dasharray: 8 6;
+  animation: march 500ms linear infinite;
+}
+@keyframes march {
+  to {
+    stroke-dashoffset: -14;
   }
 }
 
@@ -97,6 +126,8 @@ html {
   }
   .hero-name,
   .hero-intro,
+  .moon-names,
+  .march,
   .shot-enter {
     animation: none;
   }

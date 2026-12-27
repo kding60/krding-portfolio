@@ -17,7 +17,7 @@ Next.js + TypeScript + Tailwind CSS (Vercel-ready)
 
 ## Product Purpose
 
-Kevin Ding's personal website. It shows four projects (*Kibako*, *MacPulse*, *StressAlpha* and *PokéBastion TD*) through large real screenshots, alongside his experience at Amazon Prime Video, his education and an award. The look is described in `DESIGN.md`.
+Kevin Ding's personal website. It opens with his experience at Amazon Prime Video and Peraton, then shows four projects (*Kibako*, *MacPulse*, *StressAlpha* and *PokéBastion TD*) through large real screenshots, and ends with his education, an award and his skills. The page names no city and has no résumé to download, since that changes often. The look is described in `DESIGN.md`.
 
 ## Positioning
 
@@ -33,7 +33,7 @@ Visitors arrive from GitHub (`github.com/kding60`), LinkedIn, resumes, or direct
 
 - **Confirmed Identity & Credentials**:
   - Name: Kevin Ding (`@kding60`)
-  - Role: Full-Stack Software Engineer @ Amazon Prime Video
+  - Role: Software Engineer @ Amazon Prime Video
   - Education: M.S. in Computer Science (Machine Learning), Georgia Tech (OMSCS); B.S. in Computer Science, UC Santa Cruz (summa cum laude)
   - Award: First place, 2024 Cisco HackAIthon @Catalyst, for the Webex AI Speech Assistant
   - Core Stack: TypeScript, React, Next.js, Tailwind CSS, HTML5 Canvas, SVG, Phaser 3, Angular, Java, Python, Node.js, Scala, C++, C#, .NET, SQL, AWS, PostgreSQL, DynamoDB, Supabase, Apache Spark, Drizzle ORM, Docker, Linux, PyTorch, scikit-learn, TensorFlow, Vitest, Playwright.
@@ -57,6 +57,6 @@ Visitors arrive from GitHub (`github.com/kding60`), LinkedIn, resumes, or direct
 
 ## Product Principles
 
-1. **Authentic Visual Proof First**: Lead with real production screenshots of the shipped apps so visitors immediately see the work.
+1. **Authentic Visual Proof First**: Show each project through real production screenshots of the shipped app. Experience comes before them, because recruiters look for it first.
 2. **Focused Project Depth**: Give each of the four featured projects (*Kibako*, *MacPulse*, *StressAlpha*, *PokéBastion TD*) its own full-width row with a screenshot stage, rather than diluting attention across abandoned side projects.
-3. **Human & Dimensional**: Pair rigorous systems/ML engineering with a short personal note (exercise, cooking, apps and games).
+3. **Human & Dimensional**: Pair rigorous systems/ML engineering with a short personal note (cooking, working out and building apps they wish existed).

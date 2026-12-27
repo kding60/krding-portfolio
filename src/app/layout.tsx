@@ -25,7 +25,7 @@ const sans = Hanken_Grotesk({
   display: "swap",
 });
 
-const title = "Kevin Ding";
+const title = "Kevin Ding, Software Engineer";
 const description =
   "Software engineer at Amazon Prime Video. Maker of Kibako, MacPulse, StressAlpha and PokéBastion TD.";
 
