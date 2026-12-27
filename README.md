@@ -22,7 +22,7 @@ My portfolio. It opens on a lake at night, and you can play with it. Below the l
 ## How it's made
 
 - **Next.js and React**, exported as a static site and hosted on GitHub Pages.
-- **The lake is one WebGL shader**, written by hand and drawn without a 3D library: [`NightLake.tsx`](src/components/NightLake.tsx).
+- **The lake is one custom WebGL shader**, with no 3D library: [`NightLake.tsx`](src/components/NightLake.tsx).
 - **The lanterns' paths were searched by a script**, so any two stay well apart and the sky stays evenly filled on phones, tablets and wide screens.
 - **The maze uses the game's own pathfinding**: [`maze.ts`](src/lib/maze.ts). It loads only when you open it.
 
