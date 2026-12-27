@@ -9,8 +9,8 @@ const MAX_ALL = MAX_LANTERNS + MAX_RELEASED;
 const MAX_RINGS = 12;
 /** Touched lanterns whose sparks are drawn at once. */
 const MAX_SPARKS = 3;
-/** Petals that Chang'e leaves behind her. */
-const MAX_SHED = 12;
+/** Petals that Chang'e and the rabbit leave behind: all of one flight, since each takes its time to the water. */
+const MAX_SHED = 32;
 
 const VERTEX = `
 attribute vec2 corner;
@@ -128,8 +128,8 @@ void main() {
   float up = clamp(q.y * 0.5 + 0.5, 0.0, 1.0);
   // The same six-sided paper as the near ones, as much of it as can be seen from here
   float turn = (look.w - 0.5) * 0.9;
-  float wide = (0.600 + 0.147 * q.y - 0.10 * q.y * q.y) * 1.06;
-  float roof = 0.93 - 0.30 * abs(q.x - 0.12 * turn) * smoothstep(0.0, 0.5, abs(q.x - 0.12 * turn));
+  float wide = 0.632 - 0.80 * max(-0.66 - q.y, 0.0);
+  float roof = 1.00 - 0.52 * abs(q.x - 0.12 * turn);
   float body = (1.0 - smoothstep(wide - edge, wide + edge, abs(q.x)))
     * (1.0 - smoothstep(roof - edge, roof + edge, q.y)) * smoothstep(-0.95 - edge, -0.95 + edge, q.y);
   // The smallest are only a soft dot of light
@@ -137,9 +137,9 @@ void main() {
   float shaped = smoothstep(2.0, 5.0, tall);
   body = mix(dot_, body, shaped);
   // Pale at the flame, orange above it, red at the crown
-  float u = q.x / max(wide, 0.2), flame = q.y + 0.72;
+  float u = q.x / max(wide, 0.2), flame = q.y + 0.52;
   float lit = exp(-(u * u * 0.40 + flame * flame * 0.85));
-  vec3 crown = mix(vec3(0.80, 0.270, 0.060), vec3(0.80, 0.220, 0.055), far);
+  vec3 crown = mix(vec3(0.80, 0.260, 0.110), vec3(0.80, 0.220, 0.080), far);
   vec3 warm = mix(vec3(1.0, 0.50, 0.15), vec3(1.0, 0.44, 0.13), far);
   vec3 heart = mix(vec3(1.0, 0.86, 0.52), vec3(1.0, 0.74, 0.38), far);
   vec3 paper = mix(crown, warm, smoothstep(0.05, 0.62, lit));
@@ -196,6 +196,7 @@ uniform vec4 hare; // the rabbit: where it is, half its cell, how it is turned
 uniform vec4 leap; // two of its three poses, how far it is from one to the other, and how clearly it is seen
 uniform vec3 ember[2]; // the lanterns close to her and to the rabbit, as one light each: x, y, strength
 uniform vec4 shed[${MAX_SHED}]; // petals she leaves behind: x, y, turn, light
+uniform vec2 shedRest[${MAX_SHED}]; // how flat each lies on the water, and where it meets it
 uniform sampler2D painting; // the paper of the lanterns, unrolled
 uniform float painted; // how far the ink has come into view
 uniform float visit; // how far the moon has lit up for her
@@ -529,6 +530,29 @@ vec3 petal(vec3 col, vec2 d, float grown, float pixel, float turn, float tint, f
   return mix(col, mix(vec3(0.86, 0.36, 0.49), pink, smoothstep(0.05, 0.65, along)), inside * light);
 }
 
+// A petal on its way down to the water: x, y, turn, light. rest is how flat it lies there
+// already, and where it meets the water
+vec3 falling(vec3 col, vec2 p, vec4 one, vec2 rest, float tint) {
+  vec2 d = p - one.xy;
+  if (one.w <= 0.0 || abs(d.x) > 0.03) return col;
+  float lies = rest.x;
+  // Its image in the water rises to meet it, and shows only once it is near
+  vec2 m = vec2(d.x + 0.0005 * sin(p.y * 500.0 + time * 3.0), 2.0 * rest.y - p.y - one.y);
+  float close = 1.0 - smoothstep(0.02, 0.14, one.y - rest.y);
+  if (p.y < 0.0 && dot(m, m) < 0.0002)
+    col = petal(col, m, 0.0068, 3.0 / size.y, one.z, tint, 0.26 * one.w * close * (1.0 - lies), 0.0);
+  // Afloat it is seen from the side, rocks a little, and shades the water under it
+  d.y += lies * 0.0007 * sin(time * 1.7 + d.x * 160.0);
+  d.y /= mix(1.0, 0.36, lies);
+  vec2 under = (d + vec2(0.0, 0.0040)) / 0.0085;
+  col *= 1.0 - 0.40 * lies * one.w * exp(-dot(under, under));
+  if (dot(d, d) < 0.0002) {
+    vec3 lit = petal(col, d, 0.0068, 1.0 / size.y, one.z, tint, 0.88 * one.w, lies);
+    col = mix(lit, mix(col, lit, 0.80) * vec3(0.90, 0.92, 1.0), lies);
+  }
+  return col;
+}
+
 // Turns d back around a joint
 vec2 bent(vec2 d, vec2 joint, float turn) {
   float c = cos(turn), s = sin(turn);
@@ -684,13 +708,20 @@ float sixSided(vec2 q) {
   return max(q.x, q.x * 0.5 + q.y * 0.8660254);
 }
 
-// The paper of a sky lantern: less than 0 inside it. Six panels, a little full with warm
-// air, lean outwards as they rise and fold over into a low roof. It has no floor
+// The paper of a sky lantern: less than 0 inside it. Six flat panels under a low pointed
+// roof, folded in below to a narrower hem. It has no floor
 float paperAt(vec3 p) {
-  float r = mix(sixSided(p.xz), length(p.xz), 0.20);
-  float side = r - (0.600 + 0.147 * p.y - 0.10 * p.y * p.y), roof = (sqrt(r * r + 0.012) * 0.42 + p.y - 0.92) * 0.9;
-  float fold = max(0.16 - abs(side - roof), 0.0) / 0.16;
-  return max(side, roof) + fold * fold * 0.04;
+  float r = sixSided(p.xz);
+  return max(r - 0.585, max((r * 0.624 + p.y - 1.03) * 0.848, (r * 1.204 - p.y - 1.374) * 0.639));
+}
+
+// One flat piece of that paper against the sight line: height above it, how fast that
+// grows, and which way it faces. Keeps the last piece the line enters by and the first it leaves by
+void meet(float a, float b, vec3 n, inout vec2 enter, inout vec2 leave, inout vec3 near, inout vec3 away) {
+  if (abs(b) < 0.0001) b = 0.0001;
+  float t = -a / b;
+  if (b < 0.0) { if (t > enter.x) { enter = vec2(t, -b); near = n; } }
+  else if (t < leave.x) { leave = vec2(t, b); away = n; }
 }
 
 // Sky lanterns: painted paper on a hoop of bamboo, lit from inside by a small flame.
@@ -712,57 +743,55 @@ vec3 lantern(vec3 col, vec2 p, vec4 l, float id, float far) {
   float a = hash1(id * 3.0 + 1.0), b = hash1(id * 5.0 + 2.0), c = hash1(id * 7.0 + 4.0);
   float hand = mod(id, 2.0) < 0.5 ? -1.0 : 1.0;
   float lean = (a - 0.5) * 0.18 + 0.05 * sin(time * 0.21 + a * 40.0);
-  q = vec2(q.x + q.y * lean, q.y - q.x * lean) * vec2(1.02 + 0.10 * c, 1.06);
+  q = vec2(q.x + q.y * lean, q.y - q.x * lean) * vec2(1.045 + 0.05 * c, 1.06);
   float dot_ = 1.0 / (l.z * size.y);
   float edge = 0.6 * dot_ + 0.035 * far;
 
   if (abs(q.x) > 0.84) return col;
   // The higher it hangs, the more one looks up into it
   float pitch = mix(0.05, 0.40, smoothstep(0.02, 0.56, l.y));
-  // It turns slowly to and fro in the air, about one of the two branches painted around it
-  float yaw = hand * (mix(-1.05, -4.15, step(0.5, b)) + (c - 0.5) * 0.5 + 0.75 * sin(time * (0.070 + 0.030 * a) + a * 40.0)), cs = cos(yaw), sn = sin(yaw);
+  // It turns slowly to and fro in the air
+  float yaw = hand * ((floor(b * 6.0) + 0.5) * 1.0471976 + (c - 0.5) * 0.5 + 0.75 * sin(time * (0.070 + 0.030 * a) + a * 40.0)), cs = cos(yaw), sn = sin(yaw);
+  // Turned with an edge towards us a six-sided box is an eighth narrower, and looked too slim
+  // beside the others: it is drawn wider by most of that
+  q.x *= mix(1.0, cos(mod(yaw, 1.0471976) - 0.5235988), 0.8);
   vec3 o = vec3(q.x, q.y * cos(pitch), q.y * sin(pitch)), d = vec3(0.0, sin(pitch), -cos(pitch));
   o = vec3(cs * o.x - sn * o.z, o.y, sn * o.x + cs * o.z);
   d = vec3(-sn * d.z, d.y, cs * d.z);
 
-  // Where the sight line runs deepest inside the paper, or passes it closest
-  float from = -1.1, to = 1.1, m = -0.26, n = 0.26;
-  float atM = paperAt(o + d * m), atN = paperAt(o + d * n);
-  for (int i = 0; i < 12; i++) {
-    bool left = atM < atN;
-    if (left) { to = n; n = m; atN = atM; m = from + 0.382 * (to - from); }
-    else { from = m; m = n; atM = atN; n = from + 0.618 * (to - from); }
-    float there = paperAt(o + d * (left ? m : n));
-    if (left) atM = there; else atN = there;
+  // The paper is all flat pieces (the same as in paperAt), so where the sight line meets it is
+  // known at once, without feeling the way
+  vec2 enter = vec2(-9.0, 1.0), leave = vec2(9.0, 1.0);
+  vec3 nearFace = vec3(0.0), farFace = vec3(0.0);
+  for (int i = 0; i < 6; i++) {
+    float hand_ = i < 3 ? 1.0 : -1.0, k = i < 3 ? float(i) : float(i - 3);
+    vec2 side = hand_ * (k < 0.5 ? vec2(1.0, 0.0) : vec2(0.5, k < 1.5 ? 0.8660254 : -0.8660254));
+    float u = dot(side, o.xz), v = dot(side, d.xz);
+    meet(u - 0.585, v, vec3(side.x, 0.0, side.y), enter, leave, nearFace, farFace);
+    meet((u * 0.624 + o.y - 1.03) * 0.848, (v * 0.624 + d.y) * 0.848, vec3(side.x * 0.624, 1.0, side.y * 0.624) * 0.848, enter, leave, nearFace, farFace);
+    meet((u * 1.204 - o.y - 1.374) * 0.639, (v * 1.204 - d.y) * 0.639, vec3(side.x * 1.204, -1.0, side.y * 1.204) * 0.639, enter, leave, nearFace, farFace);
   }
-  float body = 1.0 - smoothstep(-edge, edge, min(atM, atN));
+  // Where the line runs deepest inside the paper, or passes it closest
+  float outside = paperAt(o + d * (enter.x * enter.y + leave.x * leave.y) / (enter.y + leave.y));
+  float body = 1.0 - smoothstep(-edge, edge, outside);
   if (body <= 0.0) return col;
-  // From there, outwards to the near wall and to the far one
-  float mid = atM < atN ? m : n;
-  vec2 inner = vec2(mid), outer = vec2(mid - 1.1, mid + 1.1);
-  for (int i = 0; i < 9; i++) {
-    vec2 half_ = 0.5 * (inner + outer);
-    if (paperAt(o + d * half_.x) < 0.0) inner.x = half_.x; else outer.x = half_.x;
-    if (paperAt(o + d * half_.y) < 0.0) inner.y = half_.y; else outer.y = half_.y;
-  }
-  vec3 front = o + d * inner.x, back = o + d * inner.y;
+  vec3 front = o + d * enter.x, back = o + d * leave.x;
   // Below the hem one looks through the opening at the far wall, and below that past it
   float open = 1.0 - smoothstep(-edge, edge, front.y + 0.92);
   body *= mix(1.0, smoothstep(-edge, edge, back.y + 0.92), open);
   if (body <= 0.0) return col;
   vec3 at = open > 0.5 ? back : front;
-  // Which way the paper faces. Felt over about a pixel, so the folds stay smooth
-  vec2 k = vec2(1.0, -1.0);
-  float e = 0.015 + 0.6 * dot_;
-  vec3 out_ = normalize(k.xyy * paperAt(at + k.xyy * e) + k.yyx * paperAt(at + k.yyx * e)
-    + k.yxy * paperAt(at + k.yxy * e) + k.xxx * paperAt(at + k.xxx * e));
+  vec3 out_ = open > 0.5 ? farFace : nearFace;
 
   // Every panel is lit by the flame as it stands to it, and glows most where one looks
   // through the paper straight at the fire
-  vec3 fire = vec3(0.0, -0.68 + 0.10 * blaze, 0.0), way = at - fire;
+  vec3 fire = vec3(0.0, -0.50 + 0.10 * blaze, 0.0), way = at - fire;
   float away = dot(way, way), past = length((fire - o) - d * dot(fire - o, d));
   float lit = 0.46 * max(dot(out_, way), 0.0) / sqrt(away) / (away * mix(1.3, 0.55, blaze) + 0.40);
-  lit += mix(0.31, 0.46, blaze) * exp(-(at.y + 0.7) * mix(0.48, 0.22, blaze)) + 0.30 * exp(-past * past * 3.6);
+  lit += mix(0.31, 0.46, blaze) * exp(-(at.y + 0.7) * mix(0.48, 0.22, blaze)) + 0.34 * exp(-past * past * 2.6);
+  // The paper scatters the light, so the lower half of every panel glows, not only the one before the flame
+  float level = (at.y + 0.42) * 1.75;
+  lit += 0.26 * exp(-level * level);
   float facing = abs(dot(out_, d));
   lit *= 0.54 + 0.46 * facing;
   // Going out, it loses the pale heart first and turns orange, then red
@@ -770,24 +799,28 @@ vec3 lantern(vec3 col, vec2 p, vec4 l, float id, float far) {
   lit *= mix(0.60, 1.0, alive);
   // The paper is double where two panels are glued together
   float turn = atan(at.x, at.z);
-  float seam = (fract(turn / 1.0471976 + 0.5) - 0.5) * 1.0471976 * length(at.xz) / (0.020 + 1.2 * dot_ / max(facing, 0.1));
-  lit *= 1.0 - 0.22 * exp(-seam * seam) * min(1.0, 0.03 / dot_) * smoothstep(0.15, 0.50, facing) * (1.0 - 0.7 * far);
+  float seam = (fract(turn / 1.0471976 + 0.5) - 0.5) * 1.0471976 * length(at.xz) / (0.011 + 0.8 * dot_ / max(facing, 0.1));
+  // Thin ribs along the folds: between the panels, under the roof and above the hem
+  vec2 fold = vec2(at.y - 0.665, at.y + 0.670) / (0.011 + 0.7 * dot_);
+  float rib = max(exp(-seam * seam) * smoothstep(0.10, 0.40, facing), max(exp(-fold.x * fold.x), exp(-fold.y * fold.y)))
+    * min(1.0, 0.03 / dot_) * (1.0 - 0.7 * far) * (1.0 - 0.6 * open);
 
   // Paper as a camera sees it: near the flame it burns out to a pale cream,
   // and only the crown and the sides keep their orange
-  vec3 deep = mix(vec3(0.54, 0.145, 0.022), vec3(0.58, 0.175, 0.034), b);
-  vec3 warm = mix(vec3(0.98, 0.46, 0.125), vec3(1.0, 0.53, 0.180), b);
+  vec3 deep = mix(vec3(0.66, 0.175, 0.070), vec3(0.70, 0.215, 0.090), b);
+  vec3 warm = mix(vec3(0.98, 0.47, 0.190), vec3(1.0, 0.54, 0.240), b);
   vec3 paper = mix(deep, warm, smoothstep(0.08, 0.60, lit));
-  paper = mix(paper, mix(vec3(0.99, 0.83, 0.54), vec3(0.98, 0.75, 0.42), close), smoothstep(0.55, 1.05, lit));
+  paper = mix(paper, mix(vec3(1.0, 0.85, 0.58), vec3(0.99, 0.79, 0.48), close), smoothstep(0.55, 1.05, lit));
   // A plum branch is painted around it, and stands dark against the light. From afar only
   // a breath of it is left
-  vec3 ink = texture2D(painting, vec2(hand * turn / 6.2831853, (at.y + 0.92) / 1.86)).rgb;
+  vec3 ink = texture2D(painting, vec2(hand * turn / 6.2831853, min((at.y + 0.92) / 1.86, 0.99))).rgb;
   paper *= mix(vec3(1.0), ink, painted * (1.0 - 0.6 * open) * (1.0 - 0.8 * far));
+  paper *= 1.0 - vec3(0.34, 0.54, 0.58) * rib;
   paper = mix(paper, vec3(1.0, 0.68, 0.33) * (1.08 - 0.45 * past), 0.7 * open);
   vec2 hoop = (vec2(front.y, back.y) + 0.905) / (0.012 + 0.6 * dot_);
   hoop = exp(-hoop * hoop) * vec2(1.0, 0.7 * open);
   paper *= 1.0 - vec3(0.55, 0.66, 0.74) * max(hoop.x, hoop.y) * min(1.0, 0.03 / dot_) * (1.0 - 0.5 * far);
-  paper += vec3(0.55, 0.57, 0.45) * exp(-past * past * mix(mix(70.0, 110.0, open), 26.0, blaze)) * alive * alive;
+  paper += vec3(0.55, 0.57, 0.45) * exp(-past * past * mix(mix(24.0, 60.0, open), 20.0, blaze)) * mix(0.55, 1.0, blaze) * alive * alive;
   paper *= vec3(1.0, mix(0.80, 1.0, alive), mix(0.60, 1.0, alive)) * (0.8 + 0.2 * max(l.w, 1.0));
   // The large ones at the edges are held back, or they rival the name and the moon
   paper *= 1.0 - mix(0.03, 0.07, close) * (1.0 - blaze);
@@ -979,28 +1012,11 @@ void main() {
     vec3 lit = moonlit(it, p, open_, smoothstep(-0.7, 0.5, dot((p - hare.xy) / hare.z, toward)), ember[1]);
     col = col * (1.0 - it.a * leap.w) + lit * leap.w;
   }
-  if (shed[0].z != 0.0) for (int i = 0; i < ${MAX_SHED}; i++) {
-    vec2 d = p - shed[i].xy;
-    if (shed[i].w > 0.0 && dot(d, d) < 0.0002) col = petal(col, d, 0.0064, 1.0 / size.y, shed[i].z, 0.5, shed[i].w, 0.0);
+  for (int i = 0; i < ${MAX_SHED}; i++) {
+    if (shed[i].z == 0.0) break;
+    col = falling(col, p, shed[i], shedRest[i], 0.5);
   }
-  if (stray.w > 0.0) {
-    float lies = settled.x;
-    vec2 d = p - stray.xy;
-    // Its image in the water rises to meet it, and shows only once it is near
-    vec2 m = vec2(d.x + 0.0005 * sin(p.y * 500.0 + time * 3.0), 2.0 * settled.y - p.y - stray.y);
-    float close = 1.0 - smoothstep(0.02, 0.14, stray.y - settled.y);
-    if (p.y < 0.0 && dot(m, m) < 0.0002)
-      col = petal(col, m, 0.0068, 3.0 / size.y, stray.z, 0.4, 0.26 * stray.w * close * (1.0 - lies), 0.0);
-    // Afloat it is seen from the side, rocks a little, and shades the water under it
-    d.y += lies * 0.0007 * sin(time * 1.7 + d.x * 160.0);
-    d.y /= mix(1.0, 0.36, lies);
-    vec2 under = (d + vec2(0.0, 0.0040)) / 0.0085;
-    col *= 1.0 - 0.40 * lies * stray.w * exp(-dot(under, under));
-    if (dot(d, d) < 0.0002) {
-      vec3 lit = petal(col, d, 0.0068, 1.0 / size.y, stray.z, 0.4, 0.88 * stray.w, lies);
-      col = mix(lit, mix(col, lit, 0.80) * vec3(0.90, 0.92, 1.0), lies);
-    }
-  }
+  if (stray.w > 0.0) col = falling(col, p, stray, settled, 0.4);
   // Grain hides banding in the dark gradients
   col += (hash(gl_FragCoord.xy + fract(time) * 61.0) - 0.5) * 0.014;
   gl_FragColor = vec4(col, 1.0);
@@ -1258,8 +1274,8 @@ const HARE = { close: 1.05, behind: 1.4, leap: 1.05 };
 const HOVER = 0.89;
 /** Seconds between two strokes of her arms. */
 const STROKE = 2.7;
-/** Seconds until a petal she has lost is gone. */
-const PETAL_LIFE = 5.5;
+/** Seconds that a petal she has lost lies on the water until it is gone. */
+const PETAL_REST = 5;
 /**
  * Until someone has touched the moon, a petal falls from it now and then and settles
  * on the water. It is the only hint, so it must not become a shower.
@@ -1515,6 +1531,7 @@ export function NightLake({
     const uFlier = at("flier");
     const uFlying = at("flying");
     const uShed = at("shed");
+    const uShedRest = at("shedRest");
     const uPose = at("pose");
     const uHare = at("hare");
     const uLeap = at("leap");
@@ -1615,9 +1632,45 @@ export function NightLake({
     /** When she set out, and how far the moon has lit up for her. */
     let flownAt = -Infinity;
     let visit = 0;
-    /** Petals on her way: where and when each left her. */
-    const petals: { x: number; y: number; born: number; seed: number }[] = [];
+    /** Petals on her way: where and when each left her, how far down it meets the water, and after how long. */
+    interface Petal {
+      x: number;
+      y: number;
+      born: number;
+      seed: number;
+      depth: number;
+      fall: number;
+      landed: boolean;
+    }
+    const petals: Petal[] = [];
     const shedAt = new Float32Array(MAX_SHED * 4);
+    const shedRestAt = new Float32Array(MAX_SHED * 2);
+    const lose = (x: number, y: number) => {
+      const seed = sheds++;
+      // One in full view must not vanish for a new one
+      if (petals.length === MAX_SHED || x < -width / height / 2 - 0.02) return;
+      const depth = waterline * (0.12 + 0.34 * chance(seed + 40));
+      const fall = 1 + (y + depth) / (0.046 + 0.016 * chance(seed + 100));
+      petals.push({ x, y, born: clock, seed, depth, fall, landed: false });
+    };
+    /** Where a petal is by now. It sinks from side to side and touches down gently. */
+    const petalAt = ({ x, y, born, seed, depth, fall }: Petal) => {
+      const age = clock - born;
+      const t = Math.min(1, age / fall);
+      const last = Math.max(0, t - 0.8);
+      const way = (t - 1.75 * last * last) / 0.93;
+      // Swaying and turning die down before it lies still
+      const moved = fall * (t - 2.5 * last * last);
+      const afloat = 1 - Math.exp(-Math.max(0, age - fall) / 1.8);
+      const sway = Math.sin(moved * 1.6 + seed * 2) - Math.sin(seed * 2);
+      return {
+        x: x + 0.012 * sway + 0.004 * moved + 0.008 * afloat,
+        y: y - (y + depth) * ((way * way) / (way + 0.12)) * 1.12,
+        turn: 1 + (seed % 7) + moved * (0.9 + 0.6 * chance(seed + 20)) + 0.4 * afloat,
+        light: ease(0, 0.5, age) * (1 - ease(fall + 2.2, fall + PETAL_REST, age)),
+        lies: ease(fall - 0.7, fall + 0.25, age),
+      };
+    };
     let shedNext = 0;
     let ringNext = 0;
     let landed = 0;
@@ -1904,15 +1957,9 @@ export function NightLake({
       if (there !== visiting) onVisit?.((visiting = there));
       if (age < time * 0.75 && !calm && clock > shedNext) {
         const [x, y, long, climb] = changEAt(age);
-        const seed = sheds++;
-        const back = long * (0.2 + 0.6 * chance(seed + 60));
-        petals.push({
-          x: x - back * Math.cos(climb),
-          y: y - back * Math.sin(climb) - long * 0.12,
-          born: clock,
-          seed,
-        });
-        shedNext = clock + 0.38 + 0.3 * chance(seed + 80);
+        const back = long * (0.2 + 0.6 * chance(sheds + 60));
+        lose(x - back * Math.cos(climb), y - back * Math.sin(climb) - long * 0.12);
+        shedNext = clock + 0.38 + 0.3 * chance(sheds + 80);
       }
       if (!calm && flies) {
         const [x, y, long, climb] = changEAt(age);
@@ -1927,12 +1974,19 @@ export function NightLake({
       const leaps = calm || age < HARE.close + 0.6 ? 0 : Math.floor((age - HARE.close) / HARE.leap);
       if (leaps > landed && age < time * 0.72 + HARE.behind) {
         const [x, y, size] = hareAt(age);
-        for (let n = 0; n < 2; n++)
-          petals.push({ x: x + (n - 0.3) * size * 0.8, y: y - size * 0.6, born: clock, seed: sheds++ });
+        for (let n = 0; n < 2; n++) lose(x + (n - 0.3) * size * 0.8, y - size * 0.6);
       }
       landed = leaps;
-      while (petals.length > MAX_SHED || (petals.length && clock - petals[0].born > PETAL_LIFE))
-        petals.shift();
+      for (let n = petals.length - 1; n >= 0; n--) {
+        const one = petals[n];
+        const past = clock - one.born - one.fall;
+        // A ring for every other one: for all of them the water would be full of rings
+        if (past > 0 && !one.landed) {
+          one.landed = true;
+          if (one.seed % 2) ring(petalAt(one).x, one.depth, 0.45);
+        }
+        if (past > PETAL_REST) petals.splice(n, 1);
+      }
       const glows = overMoon || opening || age < arrived;
       warmth = Math.max(0, Math.min(1, warmth + (glows ? dt / 0.35 : -dt / 0.6)));
     };
@@ -1975,19 +2029,12 @@ export function NightLake({
       if (light > 0 || seen > 0)
         gl.uniform3fv(uEmber, [...emberAt(hx, hy, 0.6 * long + 0.05), ...emberAt(rx, ry, 0.12)]);
       shedAt.fill(0);
-      petals.forEach(({ x: px, y: py, born, seed }, n) => {
-        const age = clock - born;
-        const sway = Math.sin(age * 1.6 + seed * 2) - Math.sin(seed * 2);
-        shedAt.set(
-          [
-            px + 0.010 * sway + 0.004 * age,
-            py - 0.030 * age * (age / (age + 0.8)),
-            1 + (seed % 7) + age * (0.9 + 0.6 * chance(seed + 20)),
-            0.85 * ease(0, 0.5, age) * (1 - ease(PETAL_LIFE - 1.8, PETAL_LIFE, age)),
-          ],
-          n * 4
-        );
+      petals.forEach((one, n) => {
+        const { x: px, y: py, turn, light: shown, lies } = petalAt(one);
+        shedAt.set([px, py, turn, shown], n * 4);
+        shedRestAt.set([lies, -one.depth], n * 2);
       });
+      gl.uniform2fv(uShedRest, shedRestAt);
       gl.uniform4fv(uShed, shedAt);
     };
 

@@ -2,10 +2,11 @@
   <defs>
     <linearGradient id="n" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0a1428"/><stop offset="1" stop-color="#1d3566"/></linearGradient>
     <radialGradient id="h"><stop offset="0" stop-color="#ff9d4d" stop-opacity=".55"/><stop offset="1" stop-color="#ff9d4d" stop-opacity="0"/></radialGradient>
-    <radialGradient id="p" gradientUnits="userSpaceOnUse" cx="31" cy="51" r="44"><stop offset="0" stop-color="#fff4d4"/><stop offset=".3" stop-color="#ffc67c"/><stop offset=".7" stop-color="#f58a37"/><stop offset="1" stop-color="#c65f22"/></radialGradient>
+    <linearGradient id="p" gradientUnits="userSpaceOnUse" x1="0" y1="5" x2="0" y2="58"><stop offset="0" stop-color="#cf4522"/><stop offset=".3" stop-color="#ea6a31"/><stop offset=".58" stop-color="#ffc67c"/><stop offset=".78" stop-color="#fff0c8"/><stop offset="1" stop-color="#ffd08a"/></linearGradient>
   </defs>
   <rect width="64" height="64" fill="url(#n)"/>
   <circle cx="32" cy="35" r="31" fill="url(#h)"/>
-  <path d="M32 8Q43 8 48 15Q52 21 50 31Q48.500 42 45 52L38 55L19 52Q15.500 42 14 31Q12 21 16 15Q21 8 32 8Z" fill="url(#p)"/>
-  <path d="M39 9Q45 10.500 48 15Q52 21 50 31Q48.500 42 45 52L38 55Q42.500 30 39 9Z" fill="#8a3510" opacity=".2"/>
+  <path d="M32 5L49.500 17V47L41 55.500L36.500 58H27.500L23 55.500L14.500 47V17Z" fill="url(#p)"/>
+  <path d="M14.500 17L23 14V44L14.500 47ZM49.500 17L41 14V44L49.500 47ZM14.500 47L23 44L26.500 53L23 55.500ZM49.500 47L41 44L37.500 53L41 55.500Z" fill="#a83a12" opacity=".2"/>
+  <path d="M14.500 17L23 14H41L49.500 17M23 14V44M41 14V44M14.500 47L23 44H41L49.500 47M23 44L26.500 53H37.500L41 44M23 55.500L26.500 53M41 55.500L37.500 53" fill="none" stroke="#8a3510" stroke-width="1.500" stroke-linejoin="round" opacity=".6"/>
 </svg>
