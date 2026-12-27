@@ -8,7 +8,7 @@ out/
 next-env.d.ts
 tsconfig.tsbuildinfo
 
-# Local review screenshots & OS files
-.impeccable/review/
+# Local design planning, review screenshots & OS files
+.impeccable/
 .DS_Store
 *.log
