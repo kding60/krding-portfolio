@@ -108,7 +108,7 @@ The scene is the one bold element. Nothing else on the page competes with it.
 - Kibako has one screenshot for each of its features, and only one of them is about cooking: with more, it looked like a recipe app. All of them are the same window (1604×1038, with the sidebar), so that it keeps its size and place from tab to tab.
 - PokéBastion has a small maze to play in its last tab (`src/lib/maze.ts`, the game's own pathfinding and art). A line under it says where the art is from: the sprite from PMD Sprite Collab, the ground, trees and Pokémon Center from the game, where they were made with Gemini. Most people scroll past a tab, so this one is a lantern-coloured button until it is open. It stands under the picture: on the screenshot it looked like part of the game. Nothing of the maze loads before it is opened.
 - Tabs switch screenshots, and clicking one opens the viewer (arrow keys to move, Escape to close).
-- Screenshots are WebP and load when they come near the screen. The large ones have smaller copies for smaller screens: run `scripts/resize_shots.sh` after replacing one.
+- Screenshots are WebP. Each project's first one loads right after the page has, and those behind the other tabs when the project is within a screen of view (`src/lib/warm.ts`), so nobody meets an empty stage. With the browser's data saver on, they load only as they come near. The large ones have smaller copies for smaller screens: run `scripts/resize_shots.sh` after replacing one.
 
 ## Experience
 

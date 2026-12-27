@@ -1,6 +1,7 @@
 import dynamic from "next/dynamic";
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { smallerShots, type Project, type Shot } from "@/lib/projects";
+import { fetchWhenNear } from "@/lib/warm";
 
 // Only fetched when a visitor opens it
 const MazeStage = dynamic(
@@ -125,9 +126,25 @@ function ShotStage(props: ProjectSectionProps) {
   const shot: Shot | undefined = project.shots[activeIdx];
   const [note, setNote] = useState<React.ReactNode>(null);
   const full = project.layout === "full";
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  // So that the other tabs open at once. The first picture is on the page already
+  useEffect(() => {
+    if (!panelRef.current) return;
+    return fetchWhenNear(
+      panelRef.current,
+      project.shots.slice(1).map((other) => ({
+        src: other.src,
+        srcSet: smallerShots(other),
+        sizes: drawnWidth(other, full),
+      }))
+    );
+  }, [project, full]);
+
   return (
     <>
       <div
+        ref={panelRef}
         id={`${project.id}-panel`}
         role="tabpanel"
         aria-labelledby={`${project.id}-tab-${shot?.id ?? "maze"}`}

@@ -12,6 +12,7 @@ import { PhaseMoon, type Phase } from "@/components/PhaseMoon";
 import { ProjectSection } from "@/components/ProjectSection";
 import { glide } from "@/lib/glide";
 import { PROJECTS } from "@/lib/projects";
+import { loadLazyPictures } from "@/lib/warm";
 
 const HERO_LAKE = 0.36;
 const CLOSING_LAKE = 0.42;
@@ -156,6 +157,8 @@ export default function PortfolioPage() {
     observer.observe(name);
     return () => observer.disconnect();
   }, []);
+
+  useEffect(loadLazyPictures, []);
 
   const selectShot = (id: string, idx: number) =>
     setShotIdx((prev) => ({ ...prev, [id]: idx }));

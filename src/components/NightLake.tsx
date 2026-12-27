@@ -971,6 +971,9 @@ export function NightLake({
       });
       // Without WebGL the section keeps its plain night gradient
       if (!gl) return;
+      // On its way while the shader compiles. A preload in the page's head would be
+      // earlier still, but it held up the still lake and the scripts
+      if (MOON && headlineRef) new Image().src = MOON_PICTURE;
       const parallel = gl.getExtension("KHR_parallel_shader_compile");
       const compile = (type: number, source: string) => {
         const shader = gl.createShader(type)!;
