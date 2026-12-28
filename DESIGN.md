@@ -136,4 +136,4 @@ The scene is the one bold element. Nothing else on the page competes with it.
 ## Icon and link preview
 
 - `src/app/icon.svg` is one lantern on a night-blue square that fills the whole canvas, because transparent corners show as a white border. `favicon.ico` and `apple-icon.png` are made from it.
-- `src/app/opengraph-image.jpg` is a 1200x630 capture of the hero. Take it again when the hero changes, without the navigation, and at a moment when no lantern stands near a tower or is fading. Like the hero, it shows only the name: what he does is in the title and description that go with it.
+- `src/app/opengraph-image.jpg` is a 1200x630 capture of the hero. Take it again with `scripts/capture_preview.mjs` when the hero changes: it leaves out the navigation, and stops at a moment when the large lantern at the right edge is well in view, so that its painting shows, and no lantern hides a tower or is fading. Like the hero, it shows only the name: what he does is in the title and description that go with it.
