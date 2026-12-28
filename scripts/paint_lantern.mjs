@@ -1,5 +1,5 @@
 // Paints the paper of the sky lanterns (public/images/lantern-paper.webp): mulberry paper
-// with plum branches and loose petals in ink and red, drawn in a browser canvas. White lets all the light of
+// with plum branches in ink and red, drawn in a browser canvas. White lets all the light of
 // the flame through. Needs cwebp (brew install webp).
 // Usage: node scripts/paint_lantern.mjs
 import { execFileSync } from "child_process";
@@ -114,7 +114,7 @@ function paintPaper(W, H) {
     });
     r.reverse();
     wrap(() => {
-      g.fillStyle = `rgba(112,48,28,${a})`;
+      g.fillStyle = `rgba(58,20,12,${a})`;
       g.beginPath();
       l.forEach((q, i) => (i ? g.lineTo(...q) : g.moveTo(...q)));
       r.forEach((q) => g.lineTo(...q));
@@ -136,9 +136,9 @@ function paintPaper(W, H) {
         g.save();
         g.rotate(i * Math.PI * 0.4 + (i % 2) * 0.08);
         const q = g.createRadialGradient(r * 0.35, 0, r * 0.05, r * 0.62, 0, r * 0.56);
-        q.addColorStop(0, "rgb(252,176,146)");
-        q.addColorStop(0.62, "rgb(232,98,74)");
-        q.addColorStop(1, "rgb(190,40,34)");
+        q.addColorStop(0, "rgb(246,128,98)");
+        q.addColorStop(0.7, "rgb(226,78,58)");
+        q.addColorStop(1, "rgb(178,34,28)");
         g.fillStyle = q;
         g.beginPath();
         g.moveTo(r * 0.05, 0);
@@ -175,131 +175,99 @@ function paintPaper(W, H) {
       g.arc(x, y + r * 0.8, r * 0.45, 0, 7);
       g.fill();
     });
-
-  // Six framed panels, each painted in reds that run out towards the flame
-  const Y = (v) => ((0.94 - v) / 1.86) * H; // height on the lantern -> row
-  const top = Y(0.61), foot = Y(-0.61);
-  // Flat panels are seen by angle: v from -1 to 1 across one of them
-  const X = (n, v) => (n + 0.5 + Math.atan(v * Math.tan(Math.PI / 6)) / (Math.PI / 3)) * P;
-  const line = (pts, w, a, rgb = "150,34,24") => {
-    g.strokeStyle = `rgba(${rgb},${a})`;
-    g.lineWidth = w * U;
-    g.lineCap = g.lineJoin = "round";
-    g.beginPath();
-    pts.forEach((q, i) => (i ? g.lineTo(...q) : g.moveTo(...q)));
-    g.stroke();
+  // A branch growing up from the lower left over two panels
+  const spray = (x0, y0, k, parts) => {
+    const A = ([a, b]) => [x0 + a * k * U, y0 - b * k * U];
+    parts.b.forEach(([w0, w1, ...p]) => brush(p.map(A), w0 * k * U, w1 * k * U, 0.86));
+    parts.f.forEach(([a, b, r, t, o]) => blossom(...A([a, b]), r * k * U, t, o));
+    parts.d.forEach(([a, b, r]) => bud(...A([a, b]), r * k * U));
   };
-  const loose = (x, y, turn, size, a) => {
-    g.save();
-    g.translate(x, y);
-    g.rotate(turn);
-    g.scale(size * U, size * U);
-    g.fillStyle = `rgba(214,66,50,${a})`;
-    g.beginPath();
-    g.moveTo(-15, 0);
-    g.bezierCurveTo(-6, -13, 14, -11, 13, -2);
-    g.bezierCurveTo(14, 8, -4, 11, -15, 0);
-    g.fill();
-    g.restore();
+  const one = {
+    b: [
+      [26, 17, [0, 0], [60, 70], [78, 150], [150, 226]],
+      [17, 5, [150, 226], [196, 300], [190, 372], [250, 452], [262, 520]],
+      [11, 3, [150, 226], [232, 240], [300, 300], [392, 318], [448, 360]],
+      [10, 3, [78, 150], [20, 196], [-6, 262], [-50, 300]],
+      [8, 2.5, [196, 300], [150, 352], [140, 420]],
+      [7, 2.5, [300, 300], [330, 250], [384, 228]],
+      [6, 2, [232, 430], [300, 452], [330, 500]],
+    ],
+    f: [
+      [196, 306, 46, 0.2, 1],
+      [318, 322, 42, -0.3, 0.9],
+      [250, 454, 38, 0.1, 0.8],
+      [-10, 262, 36, 0.5, 0.7],
+      [86, 150, 34, 0, 0.45],
+      [404, 330, 33, 0.9, 0.5],
+    ],
+    d: [
+      [446, 366, 13],
+      [-52, 306, 12],
+      [140, 428, 13],
+      [264, 528, 12],
+      [388, 226, 12],
+      [332, 506, 12],
+      [232, 238, 10],
+      [168, 352, 9],
+    ],
   };
-  for (let n = 0; n < 6; n++) {
-    const L = X(n, -0.86), Q = X(n, 0.86), w = Q - L, h = foot - top, flip = n % 2 ? -1 : 1;
-    const mid = (L + Q) / 2, at = (a, b) => [mid + flip * a * w, top + b * h];
-    g.save();
-    g.beginPath();
-    g.roundRect(L, top, w, h, 16 * U);
-    g.clip();
-    // The wash: dense above, torn like wet ink where it ends
-    const q = g.createLinearGradient(0, top, 0, top + h * 0.62);
-    q.addColorStop(0, "rgba(214,66,44,.42)");
-    q.addColorStop(0.55, "rgba(224,84,52,.26)");
-    q.addColorStop(1, "rgba(230,110,70,0)");
-    g.fillStyle = q;
-    g.fillRect(L, top, w, h);
-    for (let i = 0; i < 26; i++) {
-      const [x, y] = at(R() - 0.5, 0.50 * Math.pow(R(), 0.8)), r = (26 + 60 * R()) * U;
-      const k = g.createRadialGradient(x, y, r * 0.2, x, y, r);
-      k.addColorStop(0, `rgba(205,48,34,${0.10 + 0.16 * R()})`);
-      k.addColorStop(1, "rgba(205,48,34,0)");
-      g.fillStyle = k;
-      g.fillRect(x - r, y - r, 2 * r, 2 * r);
-    }
-    // Twigs farther back, pale in the wash
-    for (let i = 0; i < 2; i++) {
-      const side = i ? 1 : -1, a = 0.10 + 0.24 * R() + 0.10 * i, b = a + 0.10 * (R() - 0.3);
-      const tip = [side * (0.10 + 0.10 * R()), b + 0.07], fork = [side * 0.34, (a + b) / 2 + 0.02];
-      brush([[side * 0.56, a], fork, tip].map((q) => at(...q)), 8 * U, 3 * U, 0.26);
-      brush([fork, [side * 0.24, b - 0.06]].map((q) => at(...q)), 6 * U, 3 * U, 0.26);
-    }
-    // Three pictures, each twice and mirrored: a branch hanging in, one reaching up from the
-    // side, and the full moon behind a twig that loses its petals
-    const bend = (R() - 0.5) * 0.12, kind = n % 3;
-    const branches = [
-      [
-        [20, 4, [-0.56, 0.02], [-0.24, 0.10 + bend], [0.02, 0.24], [0.10 + bend, 0.40], [0.30, 0.52]],
-        [11, 3, [-0.24, 0.10 + bend], [0.16, 0.10], [0.40, 0.17 + bend]],
-        [9, 3, [0.02, 0.24], [-0.20, 0.34], [-0.30, 0.46 + bend]],
-      ],
-      [
-        [22, 4, [-0.56, 0.66], [-0.30, 0.52], [-0.16, 0.36 + bend], [0.12, 0.24], [0.20, 0.06]],
-        [11, 3, [-0.16, 0.36 + bend], [-0.28, 0.22], [-0.22, 0.09]],
-        [10, 3, [0.00, 0.29], [0.24, 0.32], [0.40, 0.24 + bend]],
-      ],
-      [
-        [18, 3, [0.56, 0.30], [0.28, 0.25], [0.04, 0.31 + bend], [-0.26, 0.26]],
-        [9, 3, [0.28, 0.25], [0.14, 0.14], [0.18, 0.05]],
-      ],
-    ][kind];
-    const blossoms = [
-      [[0.00, 0.23, 68, 0.2, 1], [0.30, 0.12, 46, -0.3, 0.85], [-0.20, 0.42, 52, 0.3, 0.85]],
-      [[-0.14, 0.37, 66, 0.1, 1], [0.17, 0.20, 54, -0.4, 0.85], [-0.24, 0.14, 42, 0.5, 0.75]],
-      [[0.22, 0.28, 62, 0.3, 1], [-0.12, 0.33, 46, -0.2, 0.8]],
-    ][kind];
-    const buds = [
-      [[0.31, 0.53], [-0.31, 0.48], [0.40, 0.17]],
-      [[0.21, 0.05], [0.41, 0.24], [-0.21, 0.08]],
-      [[-0.28, 0.26], [0.19, 0.04]],
-    ][kind];
-    if (kind === 2) {
-      // Bare paper, which the flame lights up
-      const [x, y] = at(-0.08, 0.17);
-      g.globalCompositeOperation = "source-over";
-      g.fillStyle = "rgba(255,236,206,.92)";
-      g.beginPath();
-      g.arc(x, y, 62 * U, 0, 7);
-      g.fill();
-      g.globalCompositeOperation = "multiply";
-    }
-    branches.forEach(([a, b, ...p]) => brush(p.map((q) => at(...q)), a * 1.15 * U, b * 1.3 * U, 0.85));
-    blossoms.forEach(([a, b, r, t, o]) => blossom(...at(a, b), r * U, t, o));
-    buds.forEach((q) => bud(...at(...q), 11 * U));
-    // Petals come loose and sink towards the flame, paler on their way, so it has bare paper
-    const petals = [
-      [[-0.06, 0.55, 0.9], [0.16, 0.66, 2.3], [-0.26, 0.76, 0.2]],
-      [[0.10, 0.44, 2.6], [0.28, 0.56, 0.7], [0.02, 0.72, 1.7]],
-      [[-0.20, 0.42, 0.4], [0.10, 0.50, 1.9], [-0.05, 0.62, 2.8], [0.27, 0.45, 1.2], [0.20, 0.78, 0.5]],
-    ][kind];
-    for (const [a, b, t] of petals) loose(...at(a, b), t, 1.15, 0.85 - 1.3 * Math.max(0, b - 0.45));
-    g.restore();
-    // The frame, and on the hem a sprig with one flower
-    g.strokeStyle = "rgba(120,48,28,.62)";
-    g.lineWidth = 5 * U;
-    g.beginPath();
-    g.roundRect(L, top, w, h, 16 * U);
-    g.stroke();
-    const sprig = (side) => [[0, -0.79], [side * 0.26, -0.765], [side * 0.46, -0.805], [side * 0.64, -0.775]].map(([v, y]) => [X(n, v), Y(y)]);
-    for (const side of [-1, 1]) {
-      brush(sprig(side), 9 * U, 4 * U, 0.7);
-      bud(...sprig(side)[3], 8 * U);
-      bud(X(n, side * 0.40), Y(-0.755), 7 * U);
-    }
-    // The hem narrows on its way down, which squeezes the flower: it is painted wider
-    g.save();
-    g.translate(X(n, 0), Y(-0.785));
-    g.scale(1.3, 1);
-    blossom(0, 0, 33 * U, 0, 1);
-    g.restore();
-  }
+  // Another one hanging in from above
+  const two = {
+    b: [
+      [24, 14, [0, 0], [84, -46], [126, -140], [222, -196]],
+      [14, 3, [222, -196], [316, -226], [372, -316], [452, -338]],
+      [10, 3, [126, -140], [112, -232], [156, -306], [140, -372]],
+      [8, 2.5, [316, -226], [392, -184], [470, -190]],
+      [7, 2.5, [156, -306], [214, -336], [236, -392]],
+      [6, 2, [372, -316], [366, -376], [392, -416]],
+    ],
+    f: [
+      [130, -148, 48, 0.1, 0.95],
+      [318, -232, 46, -0.3, 0.85],
+      [154, -304, 40, 0.3, 0.8],
+      [448, -338, 36, 0.2, 0.55],
+      [402, -184, 34, -0.5, 0.7],
+    ],
+    d: [
+      [474, -190, 13],
+      [236, -398, 12],
+      [138, -380, 12],
+      [394, -424, 12],
+      [226, -190, 11],
+      [70, -46, 11],
+      [372, -318, 11],
+    ],
+  };
+  // And one reaching in from the side
+  const three = {
+    b: [
+      [22, 13, [0, 0], [-92, 26], [-168, -14], [-262, 16]],
+      [12, 3, [-262, 16], [-338, 34], [-400, -14], [-470, -4]],
+      [10, 3, [-92, 26], [-130, 96], [-206, 128], [-226, 186]],
+      [8, 2.5, [-262, 16], [-300, -54], [-286, -112]],
+      [8, 2.5, [-168, -14], [-150, -84], [-184, -146]],
+    ],
+    f: [
+      [-168, -8, 48, 0.2, 1],
+      [-318, 30, 44, -0.2, 0.9],
+      [-204, 128, 38, 0.4, 0.8],
+      [-294, -64, 34, 0.1, 0.65],
+      [-154, -92, 36, -0.4, 0.75],
+    ],
+    d: [
+      [-474, -4, 13],
+      [-228, 192, 12],
+      [-286, -118, 12],
+      [-186, -152, 12],
+      [-70, 24, 11],
+      [-404, -12, 10],
+    ],
+  };
+  // Each picture has two panels to itself, so a lantern shows one of them however it is turned.
+  // They meet at the middle of the sheet, where it is joined on the lantern
+  spray(P * 1.12, H * 0.8, 1.12, one);
+  spray(P * 3.2, H * 0.14, 1.12, two);
+  spray(P * 6.8, H * 0.4, 1.12, three);
   return c;
 }
 

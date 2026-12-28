@@ -128,8 +128,8 @@ void main() {
   float up = clamp(q.y * 0.5 + 0.5, 0.0, 1.0);
   // The same six-sided paper as the near ones, as much of it as can be seen from here
   float turn = (look.w - 0.5) * 0.9;
-  float wide = 0.632 - 0.80 * max(-0.66 - q.y, 0.0);
-  float roof = 1.00 - 0.52 * abs(q.x - 0.12 * turn);
+  float wide = (0.600 + 0.147 * q.y - 0.10 * q.y * q.y) * 1.06;
+  float roof = 0.93 - 0.30 * abs(q.x - 0.12 * turn) * smoothstep(0.0, 0.5, abs(q.x - 0.12 * turn));
   float body = (1.0 - smoothstep(wide - edge, wide + edge, abs(q.x)))
     * (1.0 - smoothstep(roof - edge, roof + edge, q.y)) * smoothstep(-0.95 - edge, -0.95 + edge, q.y);
   // The smallest are only a soft dot of light
@@ -137,9 +137,9 @@ void main() {
   float shaped = smoothstep(2.0, 5.0, tall);
   body = mix(dot_, body, shaped);
   // Pale at the flame, orange above it, red at the crown
-  float u = q.x / max(wide, 0.2), flame = q.y + 0.52;
+  float u = q.x / max(wide, 0.2), flame = q.y + 0.62;
   float lit = exp(-(u * u * 0.40 + flame * flame * 0.85));
-  vec3 crown = mix(vec3(0.80, 0.260, 0.110), vec3(0.80, 0.220, 0.080), far);
+  vec3 crown = mix(vec3(0.80, 0.265, 0.085), vec3(0.80, 0.220, 0.068), far);
   vec3 warm = mix(vec3(1.0, 0.50, 0.15), vec3(1.0, 0.44, 0.13), far);
   vec3 heart = mix(vec3(1.0, 0.86, 0.52), vec3(1.0, 0.74, 0.38), far);
   vec3 paper = mix(crown, warm, smoothstep(0.05, 0.62, lit));
@@ -708,20 +708,13 @@ float sixSided(vec2 q) {
   return max(q.x, q.x * 0.5 + q.y * 0.8660254);
 }
 
-// The paper of a sky lantern: less than 0 inside it. Six flat panels under a low pointed
-// roof, folded in below to a narrower hem. It has no floor
+// The paper of a sky lantern: less than 0 inside it. Six panels, a little full with warm
+// air, lean outwards as they rise and fold over into a low roof. It has no floor
 float paperAt(vec3 p) {
-  float r = sixSided(p.xz);
-  return max(r - 0.585, max((r * 0.624 + p.y - 1.03) * 0.848, (r * 1.204 - p.y - 1.374) * 0.639));
-}
-
-// One flat piece of that paper against the sight line: height above it, how fast that
-// grows, and which way it faces. Keeps the last piece the line enters by and the first it leaves by
-void meet(float a, float b, vec3 n, inout vec2 enter, inout vec2 leave, inout vec3 near, inout vec3 away) {
-  if (abs(b) < 0.0001) b = 0.0001;
-  float t = -a / b;
-  if (b < 0.0) { if (t > enter.x) { enter = vec2(t, -b); near = n; } }
-  else if (t < leave.x) { leave = vec2(t, b); away = n; }
+  float r = mix(sixSided(p.xz), length(p.xz), 0.20);
+  float side = r - (0.600 + 0.147 * p.y - 0.10 * p.y * p.y), roof = (sqrt(r * r + 0.012) * 0.42 + p.y - 0.92) * 0.9;
+  float fold = max(0.16 - abs(side - roof), 0.0) / 0.16;
+  return max(side, roof) + fold * fold * 0.04;
 }
 
 // Sky lanterns: painted paper on a hoop of bamboo, lit from inside by a small flame.
@@ -743,92 +736,104 @@ vec3 lantern(vec3 col, vec2 p, vec4 l, float id, float far) {
   float a = hash1(id * 3.0 + 1.0), b = hash1(id * 5.0 + 2.0), c = hash1(id * 7.0 + 4.0);
   float hand = mod(id, 2.0) < 0.5 ? -1.0 : 1.0;
   float lean = (a - 0.5) * 0.18 + 0.05 * sin(time * 0.21 + a * 40.0);
-  q = vec2(q.x + q.y * lean, q.y - q.x * lean) * vec2(1.045 + 0.05 * c, 1.06);
+  q = vec2(q.x + q.y * lean, q.y - q.x * lean) * vec2(1.10 + 0.04 * c, 1.06);
   float dot_ = 1.0 / (l.z * size.y);
   float edge = 0.6 * dot_ + 0.035 * far;
 
   if (abs(q.x) > 0.84) return col;
   // The higher it hangs, the more one looks up into it
   float pitch = mix(0.05, 0.40, smoothstep(0.02, 0.56, l.y));
-  // It turns slowly to and fro in the air
-  float yaw = hand * ((floor(b * 6.0) + 0.5) * 1.0471976 + (c - 0.5) * 0.5 + 0.75 * sin(time * (0.070 + 0.030 * a) + a * 40.0)), cs = cos(yaw), sn = sin(yaw);
-  // Turned with an edge towards us a six-sided box is an eighth narrower, and looked too slim
-  // beside the others: it is drawn wider by most of that
-  q.x *= mix(1.0, cos(mod(yaw, 1.0471976) - 0.5235988), 0.8);
+  // It turns slowly all the way round, not quite evenly, and starts at one of the
+  // three pictures, in turn: by chance, neighbours showed the same one in step for minutes
+  float yaw = hand * (mod(id, 3.0) * 2.0943951 + (c - 0.5) * 0.5 + time * (0.055 + 0.020 * a) + 0.25 * sin(time * 0.11 + a * 40.0)), cs = cos(yaw), sn = sin(yaw);
+  // With an edge towards us six panels are narrower: drawn a little wider, none looks too slim
+  q.x *= mix(1.0, cos(mod(yaw, 1.0471976) - 0.5235988), 0.6);
   vec3 o = vec3(q.x, q.y * cos(pitch), q.y * sin(pitch)), d = vec3(0.0, sin(pitch), -cos(pitch));
   o = vec3(cs * o.x - sn * o.z, o.y, sn * o.x + cs * o.z);
   d = vec3(-sn * d.z, d.y, cs * d.z);
 
-  // The paper is all flat pieces (the same as in paperAt), so where the sight line meets it is
-  // known at once, without feeling the way
-  vec2 enter = vec2(-9.0, 1.0), leave = vec2(9.0, 1.0);
-  vec3 nearFace = vec3(0.0), farFace = vec3(0.0);
-  for (int i = 0; i < 6; i++) {
-    float hand_ = i < 3 ? 1.0 : -1.0, k = i < 3 ? float(i) : float(i - 3);
-    vec2 side = hand_ * (k < 0.5 ? vec2(1.0, 0.0) : vec2(0.5, k < 1.5 ? 0.8660254 : -0.8660254));
-    float u = dot(side, o.xz), v = dot(side, d.xz);
-    meet(u - 0.585, v, vec3(side.x, 0.0, side.y), enter, leave, nearFace, farFace);
-    meet((u * 0.624 + o.y - 1.03) * 0.848, (v * 0.624 + d.y) * 0.848, vec3(side.x * 0.624, 1.0, side.y * 0.624) * 0.848, enter, leave, nearFace, farFace);
-    meet((u * 1.204 - o.y - 1.374) * 0.639, (v * 1.204 - d.y) * 0.639, vec3(side.x * 1.204, -1.0, side.y * 1.204) * 0.639, enter, leave, nearFace, farFace);
+  // Where the sight line runs deepest inside the paper, or passes it closest
+  float from = -1.1, to = 1.1, m = -0.26, n = 0.26;
+  float atM = paperAt(o + d * m), atN = paperAt(o + d * n);
+  for (int i = 0; i < 12; i++) {
+    bool left = atM < atN;
+    if (left) { to = n; n = m; atN = atM; m = from + 0.382 * (to - from); }
+    else { from = m; m = n; atM = atN; n = from + 0.618 * (to - from); }
+    float there = paperAt(o + d * (left ? m : n));
+    if (left) atM = there; else atN = there;
   }
-  // Where the line runs deepest inside the paper, or passes it closest
-  float outside = paperAt(o + d * (enter.x * enter.y + leave.x * leave.y) / (enter.y + leave.y));
-  float body = 1.0 - smoothstep(-edge, edge, outside);
+  float body = 1.0 - smoothstep(-edge, edge, min(atM, atN));
   if (body <= 0.0) return col;
-  vec3 front = o + d * enter.x, back = o + d * leave.x;
+  // From there, outwards to the near wall and to the far one
+  float mid = atM < atN ? m : n;
+  vec2 inner = vec2(mid), outer = vec2(mid - 1.1, mid + 1.1);
+  for (int i = 0; i < 9; i++) {
+    vec2 half_ = 0.5 * (inner + outer);
+    if (paperAt(o + d * half_.x) < 0.0) inner.x = half_.x; else outer.x = half_.x;
+    if (paperAt(o + d * half_.y) < 0.0) inner.y = half_.y; else outer.y = half_.y;
+  }
+  vec3 front = o + d * inner.x, back = o + d * inner.y;
   // Below the hem one looks through the opening at the far wall, and below that past it
   float open = 1.0 - smoothstep(-edge, edge, front.y + 0.92);
   body *= mix(1.0, smoothstep(-edge, edge, back.y + 0.92), open);
   if (body <= 0.0) return col;
   vec3 at = open > 0.5 ? back : front;
-  vec3 out_ = open > 0.5 ? farFace : nearFace;
+  // Which way the paper faces. Felt over about a pixel, so the folds stay smooth
+  vec2 k = vec2(1.0, -1.0);
+  float e = 0.015 + 0.6 * dot_;
+  vec3 out_ = normalize(k.xyy * paperAt(at + k.xyy * e) + k.yyx * paperAt(at + k.yyx * e)
+    + k.yxy * paperAt(at + k.yxy * e) + k.xxx * paperAt(at + k.xxx * e));
 
   // Every panel is lit by the flame as it stands to it, and glows most where one looks
   // through the paper straight at the fire
-  vec3 fire = vec3(0.0, -0.50 + 0.10 * blaze, 0.0), way = at - fire;
+  vec3 fire = vec3(0.0, -0.62 + 0.10 * blaze, 0.0), way = at - fire;
   float away = dot(way, way), past = length((fire - o) - d * dot(fire - o, d));
   float lit = 0.46 * max(dot(out_, way), 0.0) / sqrt(away) / (away * mix(1.3, 0.55, blaze) + 0.40);
   lit += mix(0.31, 0.46, blaze) * exp(-(at.y + 0.7) * mix(0.48, 0.22, blaze)) + 0.34 * exp(-past * past * 2.6);
   // The paper scatters the light, so the lower half of every panel glows, not only the one before the flame
-  float level = (at.y + 0.42) * 1.75;
-  lit += 0.26 * exp(-level * level);
+  float level = (at.y + 0.64) * 1.35;
+  lit += 0.22 * exp(-level * level);
   float facing = abs(dot(out_, d));
   lit *= 0.54 + 0.46 * facing;
   // Going out, it loses the pale heart first and turns orange, then red
   float alive = min(l.w, 1.0);
   lit *= mix(0.60, 1.0, alive);
-  // The paper is double where two panels are glued together
+  // A flame is taller than wide, with a soft light around it: one round spot was a bulb
+  vec3 off = ((fire - o) - d * dot(fire - o, d)) * vec3(1.20, 0.82, 1.20);
+  float burn = dot(off, off);
+  // The paper is double where two panels are glued together: one thin line from the shoulder
+  // down, lost in the light of the flame. As a mere shadow it was a smudge that broke off in the
+  // pale part
   float turn = atan(at.x, at.z);
-  float seam = (fract(turn / 1.0471976 + 0.5) - 0.5) * 1.0471976 * length(at.xz) / (0.011 + 0.8 * dot_ / max(facing, 0.1));
-  // Thin ribs along the folds: between the panels, under the roof and above the hem
-  vec2 fold = vec2(at.y - 0.665, at.y + 0.670) / (0.011 + 0.7 * dot_);
-  float rib = max(exp(-seam * seam) * smoothstep(0.10, 0.40, facing), max(exp(-fold.x * fold.x), exp(-fold.y * fold.y)))
-    * min(1.0, 0.03 / dot_) * (1.0 - 0.7 * far) * (1.0 - 0.6 * open);
+  float seam = (fract(turn / 1.0471976 + 0.5) - 0.5) * 1.0471976 * length(at.xz) / (0.012 + 0.8 * dot_ / max(facing, 0.1));
+  float glued = exp(-seam * seam) * min(1.0, 0.03 / dot_) * smoothstep(0.20, 0.60, facing) * (1.0 - 0.7 * far)
+    * (1.0 - exp(-burn * 7.0));
+  lit *= 1.0 - 0.06 * glued;
 
   // Paper as a camera sees it: near the flame it burns out to a pale cream,
   // and only the crown and the sides keep their orange
-  vec3 deep = mix(vec3(0.66, 0.175, 0.070), vec3(0.70, 0.215, 0.090), b);
-  vec3 warm = mix(vec3(0.98, 0.47, 0.190), vec3(1.0, 0.54, 0.240), b);
-  vec3 paper = mix(deep, warm, smoothstep(0.08, 0.60, lit));
-  paper = mix(paper, mix(vec3(1.0, 0.85, 0.58), vec3(0.99, 0.79, 0.48), close), smoothstep(0.55, 1.05, lit));
+  vec3 deep = mix(vec3(0.66, 0.175, 0.060), vec3(0.70, 0.215, 0.075), b);
+  vec3 warm = mix(vec3(0.98, 0.47, 0.170), vec3(1.0, 0.54, 0.220), b);
+  vec3 paper = mix(deep, warm, smoothstep(0.06, 0.74, lit));
+  paper = mix(paper, mix(vec3(1.0, 0.83, 0.54), vec3(0.99, 0.77, 0.45), close), smoothstep(0.58, 1.30, lit));
   // A plum branch is painted around it, and stands dark against the light. From afar only
-  // a breath of it is left
-  vec3 ink = texture2D(painting, vec2(hand * turn / 6.2831853, min((at.y + 0.92) / 1.86, 0.99))).rgb;
-  paper *= mix(vec3(1.0), ink, painted * (1.0 - 0.6 * open) * (1.0 - 0.8 * far));
-  paper *= 1.0 - vec3(0.34, 0.54, 0.58) * rib;
+  // a breath of it is left. It pales where a panel turns away, or it ends as a dark chip at the rim
+  vec3 ink = texture2D(painting, vec2(hand * turn / 6.2831853, (at.y + 0.92) / 1.86)).rgb;
+  paper *= mix(vec3(1.0), ink, painted * (1.0 - 0.6 * open) * (1.0 - 0.8 * far) * smoothstep(0.05, 0.55, facing));
+  paper *= 1.0 - vec3(0.13, 0.25, 0.32) * glued * (1.0 - 0.6 * open);
   paper = mix(paper, vec3(1.0, 0.68, 0.33) * (1.08 - 0.45 * past), 0.7 * open);
   vec2 hoop = (vec2(front.y, back.y) + 0.905) / (0.012 + 0.6 * dot_);
   hoop = exp(-hoop * hoop) * vec2(1.0, 0.7 * open);
   paper *= 1.0 - vec3(0.55, 0.66, 0.74) * max(hoop.x, hoop.y) * min(1.0, 0.03 / dot_) * (1.0 - 0.5 * far);
-  paper += vec3(0.55, 0.57, 0.45) * exp(-past * past * mix(mix(24.0, 60.0, open), 20.0, blaze)) * mix(0.55, 1.0, blaze) * alive * alive;
+  paper += vec3(0.55, 0.57, 0.45) * (0.70 * exp(-burn * mix(mix(55.0, 90.0, open), 24.0, blaze)) + 0.22 * exp(-burn * 14.0)) * mix(0.85, 1.0, blaze) * alive * alive;
   paper *= vec3(1.0, mix(0.80, 1.0, alive), mix(0.60, 1.0, alive)) * (0.8 + 0.2 * max(l.w, 1.0));
   // The large ones at the edges are held back, or they rival the name and the moon
   paper *= 1.0 - mix(0.03, 0.07, close) * (1.0 - blaze);
   // Haze dims and reddens a distant one and lets a little of the night through
   paper *= mix(vec3(1.0), vec3(0.93, 0.79, 0.62), far);
   // Coming and going, it lets the night through sooner than its light goes: the other way
-  // round it would be a brown ghost
-  return col * (1.0 - body * alive * alive * (1.0 - 0.03 * far)) + paper * body * alive * (1.0 - 0.03 * far);
+  // round it would be a brown ghost. A mere flicker must not, or a small one behind shines through
+  return col * (1.0 - body * min(1.0, alive * alive * 1.3) * (1.0 - 0.03 * far)) + paper * body * alive * (1.0 - 0.03 * far);
 }
 
 // Sparks from a touched lantern: they drip from the flame through the open bottom, spread a
