@@ -1,5 +1,5 @@
 // Paints the paper of the sky lanterns (public/images/lantern-paper.webp): mulberry paper
-// with plum branches in ink and red, drawn in a browser canvas. White lets all the light of
+// with plum branches and loose petals in ink and red, drawn in a browser canvas. White lets all the light of
 // the flame through. Needs cwebp (brew install webp).
 // Usage: node scripts/paint_lantern.mjs
 import { execFileSync } from "child_process";
@@ -189,19 +189,18 @@ function paintPaper(W, H) {
     pts.forEach((q, i) => (i ? g.lineTo(...q) : g.moveTo(...q)));
     g.stroke();
   };
-  // A curl of cloud: a spiral that opens into a long tail
-  const curl = (x, y, r, dir, tail, w, a) => {
-    const pts = [];
-    for (let i = 0; i <= 60; i++) {
-      const t = i / 60, q = t * 9.5, k = r * (0.12 + 0.88 * t);
-      pts.push([x + dir * Math.cos(q) * k, y + Math.sin(q) * k * 0.8]);
-    }
-    const [ex, ey] = pts[60];
-    for (let i = 1; i <= 20; i++) {
-      const t = i / 20;
-      pts.push([ex + dir * tail * t * 0.8, ey + Math.sin(t * 5) * r * 0.5 - r * 0.4 * t]);
-    }
-    line(pts, w, a);
+  const loose = (x, y, turn, size, a) => {
+    g.save();
+    g.translate(x, y);
+    g.rotate(turn);
+    g.scale(size * U, size * U);
+    g.fillStyle = `rgba(214,66,50,${a})`;
+    g.beginPath();
+    g.moveTo(-15, 0);
+    g.bezierCurveTo(-6, -13, 14, -11, 13, -2);
+    g.bezierCurveTo(14, 8, -4, 11, -15, 0);
+    g.fill();
+    g.restore();
   };
   for (let n = 0; n < 6; n++) {
     const L = X(n, -0.86), Q = X(n, 0.86), w = Q - L, h = foot - top, flip = n % 2 ? -1 : 1;
@@ -225,18 +224,20 @@ function paintPaper(W, H) {
       g.fillStyle = k;
       g.fillRect(x - r, y - r, 2 * r, 2 * r);
     }
-    for (let i = 0; i < 3; i++)
-      curl(...at((R() - 0.5) * 0.8, 0.05 + 0.44 * R()), (16 + 20 * R()) * U, R() < 0.5 ? 1 : -1, 90 * U, 3.4, 0.55);
-    // Below only a breath of cloud, so the flame has bare paper
-    for (let i = 0; i < 3; i++)
-      curl(...at((R() - 0.5) * 0.8, 0.60 + 0.34 * R()), (20 + 18 * R()) * U, R() < 0.5 ? 1 : -1, 110 * U, 2.6, 0.16);
+    // Twigs farther back, pale in the wash
+    for (let i = 0; i < 2; i++) {
+      const side = i ? 1 : -1, a = 0.10 + 0.24 * R() + 0.10 * i, b = a + 0.10 * (R() - 0.3);
+      const tip = [side * (0.10 + 0.10 * R()), b + 0.07], fork = [side * 0.34, (a + b) / 2 + 0.02];
+      brush([[side * 0.56, a], fork, tip].map((q) => at(...q)), 8 * U, 3 * U, 0.26);
+      brush([fork, [side * 0.24, b - 0.06]].map((q) => at(...q)), 6 * U, 3 * U, 0.26);
+    }
     // Three pictures, each twice and mirrored: a branch hanging in, one reaching up from the
     // side, and the full moon behind a twig that loses its petals
     const bend = (R() - 0.5) * 0.12, kind = n % 3;
     const branches = [
       [
         [20, 4, [-0.56, 0.02], [-0.24, 0.10 + bend], [0.02, 0.24], [0.10 + bend, 0.40], [0.30, 0.52]],
-        [11, 3, [-0.14, 0.14], [0.16, 0.10], [0.40, 0.17 + bend]],
+        [11, 3, [-0.24, 0.10 + bend], [0.16, 0.10], [0.40, 0.17 + bend]],
         [9, 3, [0.02, 0.24], [-0.20, 0.34], [-0.30, 0.46 + bend]],
       ],
       [
@@ -272,34 +273,32 @@ function paintPaper(W, H) {
     branches.forEach(([a, b, ...p]) => brush(p.map((q) => at(...q)), a * 1.15 * U, b * 1.3 * U, 0.85));
     blossoms.forEach(([a, b, r, t, o]) => blossom(...at(a, b), r * U, t, o));
     buds.forEach((q) => bud(...at(...q), 11 * U));
-    if (kind === 2)
-      for (const [a, b, t] of [[-0.20, 0.42, 0.4], [0.10, 0.50, 1.9], [-0.05, 0.62, 2.8], [0.27, 0.45, 1.2]]) {
-        const [x, y] = at(a, b);
-        g.save();
-        g.translate(x, y);
-        g.rotate(t);
-        g.fillStyle = "rgba(214,66,50,.85)";
-        g.beginPath();
-        g.moveTo(-15 * U, 0);
-        g.bezierCurveTo(-6 * U, -13 * U, 14 * U, -11 * U, 13 * U, -2 * U);
-        g.bezierCurveTo(14 * U, 8 * U, -4 * U, 11 * U, -15 * U, 0);
-        g.fill();
-        g.restore();
-      }
+    // Petals come loose and sink towards the flame, paler on their way, so it has bare paper
+    const petals = [
+      [[-0.06, 0.55, 0.9], [0.16, 0.66, 2.3], [-0.26, 0.76, 0.2]],
+      [[0.10, 0.44, 2.6], [0.28, 0.56, 0.7], [0.02, 0.72, 1.7]],
+      [[-0.20, 0.42, 0.4], [0.10, 0.50, 1.9], [-0.05, 0.62, 2.8], [0.27, 0.45, 1.2], [0.20, 0.78, 0.5]],
+    ][kind];
+    for (const [a, b, t] of petals) loose(...at(a, b), t, 1.15, 0.85 - 1.3 * Math.max(0, b - 0.45));
     g.restore();
-    // The frame, and the folds of the hem
+    // The frame, and on the hem a sprig with one flower
     g.strokeStyle = "rgba(120,48,28,.62)";
     g.lineWidth = 5 * U;
     g.beginPath();
     g.roundRect(L, top, w, h, 16 * U);
     g.stroke();
-    const hem = [];
-    for (let i = -20; i <= 20; i++) {
-      // Straight on the slanting paper, which narrows on its way down
-      const t = 1 - Math.abs(i / 20), wide = 0.62 + (0.42 - 0.62) * t;
-      hem.push([X(n, ((i / 20) * 0.62) / wide), Y(-0.67 - 0.23 * t)]);
+    const sprig = (side) => [[0, -0.79], [side * 0.26, -0.765], [side * 0.46, -0.805], [side * 0.64, -0.775]].map(([v, y]) => [X(n, v), Y(y)]);
+    for (const side of [-1, 1]) {
+      brush(sprig(side), 9 * U, 4 * U, 0.7);
+      bud(...sprig(side)[3], 8 * U);
+      bud(X(n, side * 0.40), Y(-0.755), 7 * U);
     }
-    line(hem, 5, 0.55, "110,44,26");
+    // The hem narrows on its way down, which squeezes the flower: it is painted wider
+    g.save();
+    g.translate(X(n, 0), Y(-0.785));
+    g.scale(1.3, 1);
+    blossom(0, 0, 33 * U, 0, 1);
+    g.restore();
   }
   return c;
 }
